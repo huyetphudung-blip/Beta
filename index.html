@@ -4399,6 +4399,16 @@ body.pos-order-fullscreen-active{touch-action:none}
       }
 
       let records = loadJSON(STORAGE_KEY, INITIAL_RECORDS);
+      // Chuẩn hóa bút toán đối soát cũ: đây là điều chỉnh lợi nhuận, không phải giao dịch doanh thu.
+      let migratedReconcileProfitRows = false;
+      records.forEach(r => {
+        if (r && r.reconcilePnlOnly && r.type !== "profit_adjustment") {
+          r.type = "profit_adjustment";
+          r.reconcileProfitAdjustment = true;
+          r.category = Number(r.amount) >= 0 ? "Điều chỉnh tăng lợi nhuận đối soát" : "Điều chỉnh giảm lợi nhuận đối soát";
+          migratedReconcileProfitRows = true;
+        }
+      });
       const initialFundDate = (records.map(r => r.date).filter(Boolean).sort()[0]) || TODAY;
       let fundSettings = loadJSON(FUND_SETTINGS_KEY, { startDate: initialFundDate, openingTm: 0, openingTk: 0 });
       let fundTransfers = loadJSON(FUND_TRANSFERS_KEY, []);
@@ -4488,7 +4498,7 @@ body.pos-order-fullscreen-active{touch-action:none}
         toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
       }
       // QUẢN LÝ PHIÊN BẢN VÀ NHẬT KÝ CẬP NHẬT DỮ LIỆU
-      const APP_VERSION = "1.1";
+      const APP_VERSION = "1.2";
       const versionBadge = document.getElementById("app-version-badge");
       if (versionBadge) versionBadge.textContent = `v${APP_VERSION}`;
       const DATA_UPDATE_HISTORY_KEY = "nha_bap_data_update_history_v1";
@@ -4527,7 +4537,7 @@ body.pos-order-fullscreen-active{touch-action:none}
         document.getElementById("m-close-data-history").addEventListener("click", closeModal);
       }
 
-      const APP_CHANGELOG = [{v:"1.8", title:"Khôi phục lịch sử giá theo từng nhà cung cấp", changes:["Sửa lỗi tham số nhà cung cấp bị thiếu trong hàm mở lịch sử, gây lỗi khi bấm xem chi tiết từ bảng giá đã phân nhóm.","Lịch sử chỉ hiển thị các mốc giá của đúng mặt hàng và nhà cung cấp được chọn.","Giữ ngữ cảnh nhà cung cấp khi quay lại, sửa hoặc xóa mốc giá.","Bổ sung supplierId cho các mốc giá nhập thủ công để liên kết ổn định với hồ sơ nhà cung cấp.","Thông tin cập nhật sao lưu: dữ liệu nhà cung cấp (suppliers), báo giá (supplierQuotes), lịch sử giá nguyên vật liệu (materialHistory) và các bản ghi giao dịch có liên kết nhà cung cấp được đưa vào gói JSON sao lưu hiện có; không thay đổi định dạng và quy trình sao lưu.","Khi khôi phục, ứng dụng sử dụng các trường dữ liệu tương ứng nếu có trong tệp sao lưu; tệp cũ không có supplierId vẫn được giữ theo thông tin tên nhà cung cấp sẵn có. Chưa xác nhận bằng kiểm thử phục hồi đầu-cuối."]},{v:"1.7", title:"Tách bảng giá nguyên vật liệu theo nhà cung cấp", changes:["Bảng giá nguyên vật liệu được nhóm riêng theo từng nhà cung cấp, không gộp đơn giá giữa các nhà cung cấp.","Mỗi mặt hàng hiển thị đơn giá mới nhất, ngày cập nhật, số mốc giá và biến động so với lần mua trước của chính nhà cung cấp đó.","Mở lịch sử giá từ từng dòng sẽ chỉ xem lịch sử của đúng mặt hàng và nhà cung cấp được chọn.","Các bản ghi chưa có nhà cung cấp được gom vào nhóm Chưa xác định nhà cung cấp; dữ liệu lịch sử cũ vẫn được giữ."]},{v:"1.6", title:"Liên kết nhà cung cấp với khoản chi", changes:["Thêm trường chọn nhà cung cấp vào biểu mẫu ghi khoản chi và sửa khoản chi.","Ưu tiên gợi ý nhà cung cấp đã khai báo có cung cấp mặt hàng/đầu mục tương ứng.","Lưu supplierId và tên nhà cung cấp trực tiếp trên bản ghi chi.","Đồng bộ nhà cung cấp đã chọn sang giao dịch nhập kho, lô hàng và lịch sử giá nguyên vật liệu.","Không tự chọn nhà cung cấp nếu có nhiều lựa chọn; vẫn cho phép để trống."]},{v:"1.5", title:"Sửa luồng tạo công nợ mới", changes:["Bổ sung action debt_add tách biệt với debt_update của khoản cũ.","Thiếu tổng tiền/đơn giá thì hỏi lại, không tự đoán.","Tạo thẻ xác nhận có thể chỉnh số tiền/số lượng; chỉ lưu sau khi xác nhận.","Chặn AI sửa/xóa khoản cũ khi người dùng yêu cầu tạo khoản mới.","Kiểm tra trùng trước khi tạo công nợ."]},{v:"1.4", title:"Ổn định Chatbox AI", changes:["Sửa chuỗi model dự phòng để luồng nhanh dùng Gemini 3.8 Flash và Gemini 3.5 Flash-Lite, tránh model trung gian không khả dụng.","Bổ sung retry có giới hạn cho lỗi mạng/5xx, chuyển model ngay khi gặp 429 và thêm timeout 45 giây cho mỗi lần gọi API.","Thông báo rõ lỗi quota, model không khả dụng, quyền truy cập, phản hồi trống và timeout.","Nếu bước tổng hợp sau truy vấn dữ liệu bị lỗi, Chatbox vẫn báo số kết quả đã truy xuất và không làm mất toàn bộ lượt xử lý.","Kiểm tra cấu trúc JSON trước khi chuyển sang thực thi action; dữ liệu sai định dạng không được tự ý ghi vào ứng dụng."]},{v:"1.1", title:"Liên kết công nợ với nhập kho", changes:["Khi ghi công nợ nhà cung cấp, nếu mặt hàng đã liên kết với một mặt hàng trong Kho, hiển thị tùy chọn nhập hàng vào Kho.","Khi xác nhận nhập kho, tự cộng tồn, tạo giao dịch nhập và tạo lô theo ngày, nhà cung cấp, số lượng và đơn giá tính từ phiếu công nợ.","Mặc định không tự nhập kho nếu người dùng không chọn; công nợ khách hàng không có tùy chọn nhập kho.","Khi sửa phiếu công nợ đã liên kết, hệ thống hoàn tác phần tồn còn lại của lần nhập cũ rồi cập nhật lại theo lựa chọn mới."]},{v:"1.0", title:"Phát hành chính thức Nhà Bắp v1.0", changes:["Đánh dấu phiên bản hiện tại là bản phát hành chính thức v1.0.","Gỡ thẻ Trợ lý & Tương tác khỏi Cài đặt nhưng giữ các phần tử tương thích ẩn để không làm gián đoạn JavaScript.","Gỡ thẻ Ủng hộ nhà phát triển và toàn bộ chức năng mở cửa sổ donate.","Giữ nguyên các chức năng quản lý, bán hàng, kho, báo cáo và dữ liệu hiện có."]},{v:"9.17.1", title:"Gỡ Bắp Voice 2.0 và Tương tác trực quan", changes:["Gỡ các tùy chọn Trợ lý vui nhộn và Tương tác trực quan khỏi Cài đặt.","Tắt hoàn toàn trạng thái kích hoạt Bắp Voice và nhân vật quả bắp, kể cả khi thiết bị từng lưu thiết lập bật.","Ẩn khung thoại truyện tranh, bảng điều khiển giọng nói và nhân vật hoạt hình; giữ nguyên Chatbox AI tiêu chuẩn và các chức năng quản lý khác."]},{v:"9.16", title:"Bắp Voice 2.1 – hợp nhất gửi/nhận dữ liệu", changes:["Dùng chung một pipeline hội thoại cho Chatbox chữ, giọng nói nhận diện thành văn bản và audio dự phòng: prompt nghiệp vụ, truy vấn dữ liệu, thực thi action và phản hồi.","Voice nhận diện trực tiếp gửi nguyên văn bản nhận diện vào pipeline Chatbox; không chỉ dừng ở ghi âm/đọc lại nội dung.","Audio dự phòng gửi âm thanh kèm chỉ dẫn nghe tiếng Việt, sau đó đi qua cùng bước truy vấn dữ liệu và thực thi action như Chatbox.","Giữ nguyên cơ chế xác nhận trước khi ghi/sửa/xóa dữ liệu; kết quả và các nút thao tác được hiển thị trong cùng giao diện hội thoại."]},{v:"9.15", title:"Tối ưu tốc độ AI Chatbox", changes:["Tạo lộ trình gọi API nhanh riêng cho Chatbox: tối đa 2 model thay vì lần lượt thử toàn bộ chuỗi dự phòng.","Bỏ retry chờ lâu trong Chatbox; lỗi tạm thời sẽ chuyển nhanh sang model dự phòng, các tác vụ AI chuyên biệt khác vẫn giữ cơ chế retry cũ.","Khi cần tìm kiếm web, ưu tiên một lượt Search trên model chính rồi mới hạ cấp có kiểm soát; loại bỏ cặp model/chế độ gọi trùng.","Giới hạn đầu ra Chatbox ở mức 2.048 token để giảm thời gian sinh câu trả lời dài không cần thiết; giữ nguyên truy vấn dữ liệu nội bộ và bước xác nhận thao tác."]},{v:"9.14", title:"Ổn định hóa Bắp Voice 2.0", changes:["Sửa bộ đếm lỗi nhận dạng để không bị đặt lại sau mỗi lần Web Speech API khởi động lại; chuyển sang ghi âm Gemini khi dịch vụ nhận dạng liên tục lỗi.","Chống xử lý trùng câu nói khi trình duyệt tự kết thúc phiên nhận dạng bằng cách hủy bộ hẹn giờ còn tồn tại.","Tăng khoảng chờ sau câu cuối để hạn chế cắt mất phần tiếp theo khi người dùng ngừng ngắn giữa các món hoặc số lượng.","Đồng bộ lại trạng thái nghe và xử lý khi chuyển giữa nhận dạng trực tiếp và ghi âm dự phòng."]},{v:"9.13", title:"Bắp Voice 2.0 – trợ lý giọng nói liên tục", changes:["Thay tương tác giọng nói của Trợ lý vui nhộn bằng nhận dạng tiếng Việt liên tục qua Web Speech API khi trình duyệt hỗ trợ; tự kết thúc từng lượt theo khoảng lặng và tự nghe lại sau khi trả lời.","Hiển thị và đọc lại bản nhận diện trước khi gửi nội dung văn bản cho Gemini; giữ nguyên câu nói gốc để đối chiếu.","Gemini xử lý câu nói tự nhiên qua cùng luồng Chatbox, tiếp tục dùng cơ chế xác nhận thao tác hiện có; đọc câu trả lời bằng Speech Synthesis khi khả dụng.","Đọc cảnh báo kinh doanh mức cao thành tiếng trong phiên trợ lý giọng nói đang hoạt động; bổ sung dừng/tạm dừng phiên nghe.","Trình duyệt không hỗ trợ Speech Recognition sẽ dùng luồng ghi âm Gemini dự phòng hiện có; không yêu cầu thêm khóa Speech-to-Text riêng."]},{v:"9.12", title:"Nâng cấp tìm kiếm web và truy vấn dữ liệu Bắp AI", changes:["Chatbox chính tự bật Google Search Grounding khi câu hỏi cần thông tin web mới; câu hỏi số liệu nội bộ tiếp tục ưu tiên dữ liệu thật trong ứng dụng.","Hiển thị liên kết nguồn web do Gemini trả về khi có grounding metadata; không tự tạo nguồn khi API không cung cấp.","Tăng giới hạn truy vấn dữ liệu nội bộ từ 3 lên 5 tập dữ liệu trong một lượt; vẫn thông báo khi danh sách bị giới hạn.","Dùng bộ tách JSON theo cân bằng ngoặc để giảm lỗi khi phản hồi AI có dấu ngoặc trong nội dung; thống nhất tầng gọi Gemini của Chatbox.","Chuẩn hóa retry một lần cho lỗi mạng/tạm thời trước khi chuyển mô hình dự phòng."]},
+      const APP_CHANGELOG = [{v:"1.2", title:"Đối soát điều chỉnh lợi nhuận, tính lại doanh thu", changes:["Chênh lệch đối soát được lưu thành bút toán điều chỉnh lợi nhuận riêng, không phải giao dịch doanh thu hoặc bán hàng.","Lợi nhuận ngày = doanh thu bán hàng gốc − chi phí + điều chỉnh đối soát; doanh thu báo cáo được tính lại = lợi nhuận sau điều chỉnh + chi phí.","Số dư TK/TM cập nhật độc lập theo snapshot thực tế; bút toán điều chỉnh lợi nhuận không tạo dòng tiền và không cộng trùng vào sổ quỹ.","Chuẩn hóa dữ liệu đối soát cũ và hiển thị riêng trong nhật ký."]},{v:"1.8", title:"Khôi phục lịch sử giá theo từng nhà cung cấp", changes:["Sửa lỗi tham số nhà cung cấp bị thiếu trong hàm mở lịch sử, gây lỗi khi bấm xem chi tiết từ bảng giá đã phân nhóm.","Lịch sử chỉ hiển thị các mốc giá của đúng mặt hàng và nhà cung cấp được chọn.","Giữ ngữ cảnh nhà cung cấp khi quay lại, sửa hoặc xóa mốc giá.","Bổ sung supplierId cho các mốc giá nhập thủ công để liên kết ổn định với hồ sơ nhà cung cấp.","Thông tin cập nhật sao lưu: dữ liệu nhà cung cấp (suppliers), báo giá (supplierQuotes), lịch sử giá nguyên vật liệu (materialHistory) và các bản ghi giao dịch có liên kết nhà cung cấp được đưa vào gói JSON sao lưu hiện có; không thay đổi định dạng và quy trình sao lưu.","Khi khôi phục, ứng dụng sử dụng các trường dữ liệu tương ứng nếu có trong tệp sao lưu; tệp cũ không có supplierId vẫn được giữ theo thông tin tên nhà cung cấp sẵn có. Chưa xác nhận bằng kiểm thử phục hồi đầu-cuối."]},{v:"1.7", title:"Tách bảng giá nguyên vật liệu theo nhà cung cấp", changes:["Bảng giá nguyên vật liệu được nhóm riêng theo từng nhà cung cấp, không gộp đơn giá giữa các nhà cung cấp.","Mỗi mặt hàng hiển thị đơn giá mới nhất, ngày cập nhật, số mốc giá và biến động so với lần mua trước của chính nhà cung cấp đó.","Mở lịch sử giá từ từng dòng sẽ chỉ xem lịch sử của đúng mặt hàng và nhà cung cấp được chọn.","Các bản ghi chưa có nhà cung cấp được gom vào nhóm Chưa xác định nhà cung cấp; dữ liệu lịch sử cũ vẫn được giữ."]},{v:"1.6", title:"Liên kết nhà cung cấp với khoản chi", changes:["Thêm trường chọn nhà cung cấp vào biểu mẫu ghi khoản chi và sửa khoản chi.","Ưu tiên gợi ý nhà cung cấp đã khai báo có cung cấp mặt hàng/đầu mục tương ứng.","Lưu supplierId và tên nhà cung cấp trực tiếp trên bản ghi chi.","Đồng bộ nhà cung cấp đã chọn sang giao dịch nhập kho, lô hàng và lịch sử giá nguyên vật liệu.","Không tự chọn nhà cung cấp nếu có nhiều lựa chọn; vẫn cho phép để trống."]},{v:"1.5", title:"Sửa luồng tạo công nợ mới", changes:["Bổ sung action debt_add tách biệt với debt_update của khoản cũ.","Thiếu tổng tiền/đơn giá thì hỏi lại, không tự đoán.","Tạo thẻ xác nhận có thể chỉnh số tiền/số lượng; chỉ lưu sau khi xác nhận.","Chặn AI sửa/xóa khoản cũ khi người dùng yêu cầu tạo khoản mới.","Kiểm tra trùng trước khi tạo công nợ."]},{v:"1.4", title:"Ổn định Chatbox AI", changes:["Sửa chuỗi model dự phòng để luồng nhanh dùng Gemini 3.8 Flash và Gemini 3.5 Flash-Lite, tránh model trung gian không khả dụng.","Bổ sung retry có giới hạn cho lỗi mạng/5xx, chuyển model ngay khi gặp 429 và thêm timeout 45 giây cho mỗi lần gọi API.","Thông báo rõ lỗi quota, model không khả dụng, quyền truy cập, phản hồi trống và timeout.","Nếu bước tổng hợp sau truy vấn dữ liệu bị lỗi, Chatbox vẫn báo số kết quả đã truy xuất và không làm mất toàn bộ lượt xử lý.","Kiểm tra cấu trúc JSON trước khi chuyển sang thực thi action; dữ liệu sai định dạng không được tự ý ghi vào ứng dụng."]},{v:"1.1", title:"Liên kết công nợ với nhập kho", changes:["Khi ghi công nợ nhà cung cấp, nếu mặt hàng đã liên kết với một mặt hàng trong Kho, hiển thị tùy chọn nhập hàng vào Kho.","Khi xác nhận nhập kho, tự cộng tồn, tạo giao dịch nhập và tạo lô theo ngày, nhà cung cấp, số lượng và đơn giá tính từ phiếu công nợ.","Mặc định không tự nhập kho nếu người dùng không chọn; công nợ khách hàng không có tùy chọn nhập kho.","Khi sửa phiếu công nợ đã liên kết, hệ thống hoàn tác phần tồn còn lại của lần nhập cũ rồi cập nhật lại theo lựa chọn mới."]},{v:"1.0", title:"Phát hành chính thức Nhà Bắp v1.0", changes:["Đánh dấu phiên bản hiện tại là bản phát hành chính thức v1.0.","Gỡ thẻ Trợ lý & Tương tác khỏi Cài đặt nhưng giữ các phần tử tương thích ẩn để không làm gián đoạn JavaScript.","Gỡ thẻ Ủng hộ nhà phát triển và toàn bộ chức năng mở cửa sổ donate.","Giữ nguyên các chức năng quản lý, bán hàng, kho, báo cáo và dữ liệu hiện có."]},{v:"9.17.1", title:"Gỡ Bắp Voice 2.0 và Tương tác trực quan", changes:["Gỡ các tùy chọn Trợ lý vui nhộn và Tương tác trực quan khỏi Cài đặt.","Tắt hoàn toàn trạng thái kích hoạt Bắp Voice và nhân vật quả bắp, kể cả khi thiết bị từng lưu thiết lập bật.","Ẩn khung thoại truyện tranh, bảng điều khiển giọng nói và nhân vật hoạt hình; giữ nguyên Chatbox AI tiêu chuẩn và các chức năng quản lý khác."]},{v:"9.16", title:"Bắp Voice 2.1 – hợp nhất gửi/nhận dữ liệu", changes:["Dùng chung một pipeline hội thoại cho Chatbox chữ, giọng nói nhận diện thành văn bản và audio dự phòng: prompt nghiệp vụ, truy vấn dữ liệu, thực thi action và phản hồi.","Voice nhận diện trực tiếp gửi nguyên văn bản nhận diện vào pipeline Chatbox; không chỉ dừng ở ghi âm/đọc lại nội dung.","Audio dự phòng gửi âm thanh kèm chỉ dẫn nghe tiếng Việt, sau đó đi qua cùng bước truy vấn dữ liệu và thực thi action như Chatbox.","Giữ nguyên cơ chế xác nhận trước khi ghi/sửa/xóa dữ liệu; kết quả và các nút thao tác được hiển thị trong cùng giao diện hội thoại."]},{v:"9.15", title:"Tối ưu tốc độ AI Chatbox", changes:["Tạo lộ trình gọi API nhanh riêng cho Chatbox: tối đa 2 model thay vì lần lượt thử toàn bộ chuỗi dự phòng.","Bỏ retry chờ lâu trong Chatbox; lỗi tạm thời sẽ chuyển nhanh sang model dự phòng, các tác vụ AI chuyên biệt khác vẫn giữ cơ chế retry cũ.","Khi cần tìm kiếm web, ưu tiên một lượt Search trên model chính rồi mới hạ cấp có kiểm soát; loại bỏ cặp model/chế độ gọi trùng.","Giới hạn đầu ra Chatbox ở mức 2.048 token để giảm thời gian sinh câu trả lời dài không cần thiết; giữ nguyên truy vấn dữ liệu nội bộ và bước xác nhận thao tác."]},{v:"9.14", title:"Ổn định hóa Bắp Voice 2.0", changes:["Sửa bộ đếm lỗi nhận dạng để không bị đặt lại sau mỗi lần Web Speech API khởi động lại; chuyển sang ghi âm Gemini khi dịch vụ nhận dạng liên tục lỗi.","Chống xử lý trùng câu nói khi trình duyệt tự kết thúc phiên nhận dạng bằng cách hủy bộ hẹn giờ còn tồn tại.","Tăng khoảng chờ sau câu cuối để hạn chế cắt mất phần tiếp theo khi người dùng ngừng ngắn giữa các món hoặc số lượng.","Đồng bộ lại trạng thái nghe và xử lý khi chuyển giữa nhận dạng trực tiếp và ghi âm dự phòng."]},{v:"9.13", title:"Bắp Voice 2.0 – trợ lý giọng nói liên tục", changes:["Thay tương tác giọng nói của Trợ lý vui nhộn bằng nhận dạng tiếng Việt liên tục qua Web Speech API khi trình duyệt hỗ trợ; tự kết thúc từng lượt theo khoảng lặng và tự nghe lại sau khi trả lời.","Hiển thị và đọc lại bản nhận diện trước khi gửi nội dung văn bản cho Gemini; giữ nguyên câu nói gốc để đối chiếu.","Gemini xử lý câu nói tự nhiên qua cùng luồng Chatbox, tiếp tục dùng cơ chế xác nhận thao tác hiện có; đọc câu trả lời bằng Speech Synthesis khi khả dụng.","Đọc cảnh báo kinh doanh mức cao thành tiếng trong phiên trợ lý giọng nói đang hoạt động; bổ sung dừng/tạm dừng phiên nghe.","Trình duyệt không hỗ trợ Speech Recognition sẽ dùng luồng ghi âm Gemini dự phòng hiện có; không yêu cầu thêm khóa Speech-to-Text riêng."]},{v:"9.12", title:"Nâng cấp tìm kiếm web và truy vấn dữ liệu Bắp AI", changes:["Chatbox chính tự bật Google Search Grounding khi câu hỏi cần thông tin web mới; câu hỏi số liệu nội bộ tiếp tục ưu tiên dữ liệu thật trong ứng dụng.","Hiển thị liên kết nguồn web do Gemini trả về khi có grounding metadata; không tự tạo nguồn khi API không cung cấp.","Tăng giới hạn truy vấn dữ liệu nội bộ từ 3 lên 5 tập dữ liệu trong một lượt; vẫn thông báo khi danh sách bị giới hạn.","Dùng bộ tách JSON theo cân bằng ngoặc để giảm lỗi khi phản hồi AI có dấu ngoặc trong nội dung; thống nhất tầng gọi Gemini của Chatbox.","Chuẩn hóa retry một lần cho lỗi mạng/tạm thời trước khi chuyển mô hình dự phòng."]},
         {v:"9.11", title:"Làm chậm chuyển động thanh đơn và doanh thu", changes:["Tăng thời gian trượt thanh đơn lên khoảng 1,35–1,5 giây, giúp nhìn rõ toàn bộ quãng đường.","Tăng thời gian thu/mở khối doanh thu lên khoảng 1,45–1,6 giây; khung giao diện co giãn theo chuyển động.","Khóa opacity ở 1 cho cả hai thành phần, không sử dụng hiệu ứng mờ dần."]},{v:"8.92", title:"Sửa khung doanh thu thu gọn không che Trợ lý Bắp", changes:["Không dùng translateY âm khiến khối doanh thu trượt đè lên nhãn Trợ lý Bắp.","Thu gọn/mở rộng bằng max-height ngay trong luồng bố cục; khung thanh Trợ lý tự co chiều cao khi đóng doanh thu.","Ẩn nội dung tràn trong lúc chuyển động để không che các phần giao diện khác; giữ nguyên dữ liệu và bộ chọn ngày."]},{v:"8.91", title:"Sửa hiệu ứng trượt khối doanh thu", changes:["Sửa bộ điều khiển cũ vốn đặt hidden và display:none/block, khiến trình duyệt không thể chạy hiệu ứng chuyển động.","Gỡ xung đột CSS transform:none!important của bố cục thanh Trợ lý; khối doanh thu nay trượt xuống từ dưới thanh trợ lý khi vào Bán hàng và trượt lên khi rời tab.","Giữ độ rõ hoàn toàn, không dùng fade; thời gian mở khoảng 0,92 giây và đóng khoảng 0,82 giây."]},{v:"8.90", title:"Thêm hiệu ứng trượt cho khối Doanh thu bán hàng", changes:["Khối Doanh thu bán hàng ngay dưới thanh Trợ lý Bắp chỉ hiển thị ở tab Bán hàng và trượt dọc khi vào/rời tab.","Thời gian trượt khoảng 0,72–0,82 giây, chuyển động rõ ràng, không dùng hiệu ứng mờ dần.","Giữ nguyên số liệu doanh thu, bộ chọn ngày, lịch sử và thao tác thiết lập doanh thu."]},{v:"8.89", title:"Kéo dài chuyển động thanh đơn, bỏ hiệu ứng mờ", changes:["Thanh đơn trượt lên/xuống rõ ràng với quãng đường bằng 115% chiều cao thanh đơn.","Tăng thời gian chuyển động lên khoảng 0,7–0,8 giây để dễ quan sát.","Loại bỏ hoàn toàn hiệu ứng mờ dần; thanh đơn giữ độ đậm và độ rõ trong suốt chuyển động."]},{v:"8.88", title:"Thêm hiệu ứng trượt thanh đơn khi chuyển tab", changes:["Khi vào tab Bán hàng, thanh đơn trượt từ dưới lên trên, xuất hiện từ phía thanh công cụ tab.","Khi rời tab Bán hàng, thanh đơn trượt xuống dưới và mờ dần trước khi ẩn.","Giữ nguyên quy tắc chỉ hiển thị thanh đơn ở tab Bán hàng; tôn trọng thiết lập giảm chuyển động của thiết bị."]},{v:"8.87", title:"Chỉ hiển thị thanh đơn trong tab Bán hàng", changes:["Ẩn thanh đơn hàng cố định khi chuyển sang các tab khác.","Tự động hiện lại thanh đơn khi quay về tab Bán hàng; không thay đổi dữ liệu giỏ hàng hoặc chức năng thanh toán, lưu đơn, xóa đơn."]},{v:"8.86", title:"Thêm hiệu ứng chuyển đơn khi thanh toán và xóa", changes:["Khi Thu Tiền mặt hoặc Thu CK, màn hình Đơn đang lưu đóng ngay; biểu tượng hóa đơn bay từ nút Đơn đang lưu đến số doanh thu bán hàng trên thanh Trợ lý Bắp.","Khi xóa đơn trong danh sách, biểu tượng hóa đơn bay từ nút Đơn đang lưu đến nút Xóa của đơn đó; nút thùng rác nảy nhẹ khi biểu tượng đến nơi.","Giữ nguyên việc ghi nhận doanh thu, phương thức thanh toán, cập nhật tồn kho và xóa đơn; hoạt ảnh không trì hoãn thao tác dữ liệu."]},{v:"8.85", title:"Hiệu ứng lưu đơn bay vào danh sách chờ", changes:["Sau khi lưu đơn hợp lệ, biểu tượng hóa đơn bay theo đường cong từ nút Lưu đơn trong màn hình Đơn đến nút Đơn đang lưu trên thanh cố định.","Nút Đơn đang lưu nảy nhẹ và lóe vòng sáng khi biểu tượng đến nơi; số lượng đơn vẫn cập nhật theo logic cũ.","Giữ nguyên quy trình lưu đơn và dữ liệu đơn hiện có."]},{v:"8.84", title:"Thêm hiệu ứng món ăn bay vào nút Đơn", changes:["Khi chạm thẻ món hoặc nút cộng, biểu tượng món ăn bay theo đường cong từ vị trí món đến nút Đơn ở thanh cố định.","Nút Đơn nảy nhẹ khi biểu tượng món bay tới, tạo cảm giác món được đưa vào đơn.","Phát triển trực tiếp từ phiên bản 8.81 theo video mẫu; không mang theo các thử nghiệm rung/âm thanh của 8.82 và 8.83."]},{v:"8.81", title:"Ẩn chữ Nhóm món trong thẻ nhóm món", changes:["Xóa dòng tiêu đề NHÓM MÓN phía trên các thẻ nhóm món để giao diện gọn hơn.","Giữ nguyên các thẻ nhóm, thao tác chọn nhóm, vuốt chuyển nhóm và lọc món."]},{v:"8.80", title:"Đưa thông báo lên trên thanh đơn hàng", changes:["Điều chỉnh vị trí thông báo nổi để hiển thị phía trên thanh đơn hàng cố định, không còn bị thanh này che.","Căn khoảng cách theo thanh điều hướng và vùng an toàn iPhone; thông báo dài được phép xuống dòng.","Áp dụng chung cho thông báo huỷ đơn, lưu đơn, thêm món và các thông báo khác của ứng dụng."]},{v:"8.79", title:"Khôi phục nút Nói lên đơn", changes:["Gắn sự kiện bấm trực tiếp cho nút micro đang hiển thị trên thanh đơn hàng; trước đó mã vẫn tìm nút cũ btn-voice-order đã không còn trong HTML.","Đồng bộ trạng thái ghi âm, xử lý và dừng ghi âm với đúng nút micro trên thanh cố định.","Giữ nguyên luồng ghi âm, gửi âm thanh đến Gemini và phương án nhập bằng micro bàn phím khi cần."]},{v:"8.78", title:"Ghim cố định khu vực nhóm món", changes:["Giữ thẻ NHÓM MÓN ở mép trên của khung cuộn bán hàng khi người dùng cuộn danh sách món.","Danh sách món cuộn độc lập bên dưới; thanh nhóm món luôn nổi rõ và không bị nội dung che khuất.","Giữ nguyên thao tác vuốt trái/phải và hiệu ứng chuyển nhóm."]},{v:"8.77", title:"Cố định khung bán hàng, cuộn nội dung bên trong", changes:["Cố định màn hình bán hàng trong khoảng trống giữa thanh thông tin phía trên và thanh đơn hàng/điều hướng phía dưới.","Vuốt cuộn sẽ di chuyển nội dung bên trong khung, không làm trôi bố cục tổng thể.","Tự căn chiều cao theo thanh cố định, vùng an toàn iPhone và thay đổi kích thước màn hình."]},{v:"8.76", title:"Hiệu ứng đẩy khi vuốt đổi nhóm món", changes:["Thêm chuyển động đẩy hai chiều: nhóm cũ trượt ra, nhóm mới trượt vào theo hướng vuốt.","Giữ nguyên logic đổi nhóm, lọc món và cuộn dọc; tự dọn lớp chuyển động sau khi hoàn tất.","Tôn trọng thiết lập giảm chuyển động của thiết bị."]},{v:"8.75", title:"Vuốt trái phải để đổi nhóm món", changes:["Vuốt sang trái trên khu vực danh sách món để chuyển sang nhóm kế tiếp; vuốt sang phải để quay về nhóm trước.","Tự động cập nhật bộ lọc nhóm hiện tại, hỗ trợ vòng từ nhóm cuối về nhóm đầu và ngược lại.","Chỉ nhận vuốt ngang đủ dài, không can thiệp thao tác cuộn dọc thông thường."]},{v:"8.70", title:"Tinh gọn khu vực chọn món", changes:["Xóa nút Làm mới bên cạnh khu vực chọn món để giao diện gọn hơn.","Giữ nguyên bộ chọn ngày trong cụm doanh thu và các chức năng bán hàng còn lại."]},{v:"8.69", title:"Sửa icon chọn ngày và xóa ô ngày cũ", changes:["Đưa input ngày đang được logic bán hàng sử dụng vào nút icon cài đặt trong cụm doanh thu để thao tác chọn ngày hoạt động.","Xóa ô chọn ngày cũ ở khu vực danh sách món, chỉ giữ một bộ chọn ngày duy nhất.","Giữ nguyên bộ lọc doanh thu và các chức năng bán hàng."]},{v:"8.68", title:"Tối giản tiêu đề bán hàng và chuyển chọn ngày lên thanh doanh thu", changes:["Bỏ dòng chữ Chọn món nhanh để gọn phần đầu danh sách món.","Chuyển bộ chọn ngày vào cạnh tiêu đề Doanh thu bán hàng ngày dưới dạng icon cài đặt; giữ nguyên id và luồng xử lý ngày hiện có.","Giữ nút Làm mới và các chức năng bán hàng khác."]},{v:"8.67", title:"Tăng tương phản nền cụm trợ lý và thanh đơn", changes:["Đổi nền cụm Trợ lý Bắp và doanh thu sang tông xanh xám rất nhạt để tách nhẹ khỏi nền màn hình.","Tạo nền và bóng đổ dịu cho thanh đơn cố định; các nút phụ có nền sáng riêng.","Có màu tương ứng cho giao diện tối, không thay đổi chức năng hoặc dữ liệu."]},{v:"8.66", title:"Căn chiều rộng thanh Trợ lý Bắp và doanh thu", changes:["Bỏ đường viền nhấn màu ở cạnh trái thanh Trợ lý Bắp.","Căn hai mép thanh Trợ lý Bắp và thẻ doanh thu bằng chiều rộng khung Chọn món nhanh.","Giữ nguyên bố cục gộp chung, dữ liệu và logic doanh thu."]},{v:"8.65", title:"Gộp thẻ doanh thu vào thanh Trợ lý Bắp", changes:["Đưa thẻ doanh thu vào cùng một khung với thanh Trợ lý Bắp, nằm ngay bên dưới dòng thông tin chạy.","Toàn bộ cụm được cố định cùng nhau; thẻ doanh thu không còn tự định vị fixed/sticky riêng nên không bị trôi khi vuốt.","Chỉ hiển thị thẻ doanh thu khi đang ở tab Bán Hàng; giữ nguyên cách tính và dữ liệu."]},
         {v:"8.64", title:"Cố định thẻ doanh thu theo thanh Trợ lý Bắp", changes:["Chuyển thẻ doanh thu sang position: fixed và đồng bộ tọa độ, chiều rộng theo thanh Trợ lý Bắp ở đầu màn hình.","Tự cập nhật khi cuộn, đổi kích thước màn hình và chuyển tab; không thay đổi dữ liệu hoặc logic doanh thu."]},
         {v:"8.62", title:"Ghim thẻ doanh thu dưới thanh Trợ lý Bắp", changes:["Thẻ doanh thu bán hàng ngày luôn nằm ngay dưới thanh Trợ lý Bắp khi cuộn danh sách món.","Giữ nguyên dữ liệu, cách tính doanh thu và các thao tác bán hàng."]},
@@ -4563,6 +4573,7 @@ body.pos-order-fullscreen-active{touch-action:none}
         {v:"8.31", title:"Tự cập nhật ngày giao dịch theo giờ Việt Nam", changes:["Ngày mặc định của biểu mẫu thu, chi, bán hàng và đối soát được làm mới theo ngày hiện tại tại Việt Nam (Asia/Ho_Chi_Minh).","Tự làm mới ngày mặc định khi quay lại ứng dụng hoặc mở lại tab sau thời điểm qua ngày mới; không ghi đè ngày người dùng đã chủ động chọn.","Ngày giao dịch cũ được giữ nguyên; ngày dự phòng khi lưu giao dịch mới lấy trực tiếp ngày hiện tại thay vì dùng giá trị ngày đã chốt lúc tải ứng dụng."]},
         {v:"8.30", title:"Tổ chức lại kho và hoàn thiện sao lưu", changes:["Kho không còn tự tạo mặt hàng từ đầu mục chi phí hoặc phiếu nhập AI; chỉ mặt hàng thêm thủ công mới tham gia tự động xuất/nhập, định mức, dự báo và AI.","Bổ sung thẻ danh mục kho có thể thêm, sửa, xóa; đưa Sắp hết hàng, Lịch sử và Lô nhập thành nhóm truy cập riêng phía trên.","Mặt hàng có thể liên kết dữ liệu Nguyên VL để xem nhà cung cấp, giá và lịch sử giá; bổ sung lịch sử xuất nhập riêng từng mặt hàng.","Bổ sung thẻ kho và lịch sử cập nhật dữ liệu vào bản sao lưu JSON/Google Drive; khôi phục tương thích dữ liệu cũ. Không sao lưu API key/OAuth token để tránh lộ thông tin truy cập."]},
         {v:"8.29", title:"Đối soát điều chỉnh trực tiếp doanh thu", changes:["Chênh lệch dương khi đối soát được cộng vào doanh thu; chênh lệch âm được ghi thành khoản điều chỉnh âm của doanh thu, không chuyển sang chi phí.","Lợi nhuận ngày tiếp tục được tính bằng doanh thu sau điều chỉnh trừ chi phí; tổng quỹ TK + TM vẫn được cập nhật độc lập theo số thực tế.","Đồng bộ nội dung xác nhận, lịch sử phiên bản và hướng dẫn cho Bắp AI để tránh diễn giải chênh lệch âm thành chi phí."]},
+        {v:"8.32", title:"Đối soát điều chỉnh lợi nhuận, tính lại doanh thu", changes:["Chênh lệch đối soát được ghi thành bút toán điều chỉnh lợi nhuận riêng, không phải giao dịch doanh thu hoặc bán hàng.","Lợi nhuận ngày = doanh thu bán hàng gốc − chi phí + điều chỉnh đối soát; doanh thu báo cáo được suy ra bằng lợi nhuận sau điều chỉnh + chi phí.","Số dư TK/TM vẫn cập nhật độc lập theo snapshot thực tế; bút toán điều chỉnh lợi nhuận không tạo dòng tiền và không cộng trùng vào sổ quỹ."]},
         {v:"8.28", title:"Tách lợi nhuận ngày khỏi số dư quỹ", changes:["Lợi nhuận ngày được tính đúng bằng doanh thu ngày trừ chi phí ngày, không còn lấy chênh lệch số dư TK + TM.","Tổng quỹ TK + TM tiếp tục được tính lũy kế riêng và hiển thị như số tiền hiện có trong tiền mặt và ngân hàng.","Các điều chỉnh chênh lệch đối soát dương/âm vẫn được tính vào doanh thu/chi phí báo cáo; snapshot đối soát vẫn ghi đè số dư quỹ thực tế, không tạo dòng tiền trùng.","Đồng bộ nhãn và nội dung báo cáo để phân biệt kết quả kinh doanh với số dư tiền đang nắm giữ."]},
         {v:"8.27", title:"Sửa xung đột snapshot khi đặt lại mốc sổ quỹ", changes:["Khi đặt lại mốc sổ quỹ, snapshot đối soát cũ đúng ngày mốc được loại khỏi phép tính để không ghi đè số dư đầu kỳ mới.","Các dòng doanh thu/chi phí điều chỉnh đối soát của đúng ngày mốc được loại bỏ vì đã được thay thế bằng số dư đầu ngày mới.","Giữ nguyên giao dịch bán hàng, chi phí, chuyển quỹ và snapshot đối soát ở những ngày sau; tính lại TK, TM và báo cáo."]},
         {v:"8.26", title:"Sửa Chatbox bị thanh điều hướng che khuất trên iPhone", changes:["Đưa cửa sổ Chatbox AI lên lớp hiển thị cao hơn thanh điều hướng cố định.","Khi mở Chatbox, khung chat phủ đúng vùng ứng dụng; thanh tab không còn đè lên nội dung hoặc hàng nhập tin nhắn.","Giữ vùng cuộn hội thoại riêng và vùng an toàn phía dưới cho thao tác nhập/gửi trên iPhone."]},
@@ -5100,6 +5111,7 @@ body.pos-order-fullscreen-active{touch-action:none}
         if (typeof updateMetroTicker === "function") updateMetroTicker();
         if (!skipAutoBackup && autoBackupEnabled) performBackup(true);
       }
+      if (migratedReconcileProfitRows) saveRecords(true);
 
       function saveFundSettings(skipAutoBackup) {
         try { localStorage.setItem(FUND_SETTINGS_KEY, JSON.stringify(fundSettings)); } catch (e) {}
@@ -7216,8 +7228,8 @@ body.pos-order-fullscreen-active{touch-action:none}
           return;
         }
         const latest = sorted[0];
-        const title = latest.type === "thu" ? "Doanh thu" : latest.category;
-        const sign = latest.type === "thu" ? "+" : "−";
+        const title = latest.type === "thu" ? "Doanh thu" : (latest.type === "profit_adjustment" ? "Điều chỉnh lợi nhuận" : latest.category);
+        const sign = (latest.type === "thu" || latest.type === "profit_adjustment") ? (Number(latest.amount) < 0 ? "−" : "+") : "−";
         subEl.textContent = `Gần nhất: ${formatShortDate(latest.date)} • ${title} (${sign}${formatMoney(latest.amount)})`;
       }
 
@@ -7244,6 +7256,11 @@ body.pos-order-fullscreen-active{touch-action:none}
                     </div>
                   </div>
                 `;
+              } else if (r.type === "profit_adjustment" || r.reconcilePnlOnly) {
+                const subParts = [formatVNDate(r.date), "Điều chỉnh lợi nhuận ngày; không phải giao dịch bán hàng"];
+                if (r.note) subParts.push(r.note);
+                const positive = Number(r.amount) >= 0;
+                return `<div class="tx-row"><div class="tx-info"><div class="tx-name">${escapeHtmlStr(r.category || "Điều chỉnh lợi nhuận đối soát")}</div><div class="tx-sub">${subParts.join(" • ")}</div></div><div class="tx-right"><div class="tx-amt ${positive ? "amt-thu" : "amt-chi"}">${positive ? "+" : "−"}${formatMoney(Math.abs(Number(r.amount) || 0))}</div><div class="tx-btns"><span class="tx-sub">Quản lý tại tab Đối soát</span></div></div></div>`;
               } else {
                 const qText = formatQty(r.qty, r.unit);
                 const subParts = [formatVNDate(r.date), `Nguồn: ${r.method === "tk" ? "TK" : "TM"}`];
@@ -7570,17 +7587,21 @@ body.pos-order-fullscreen-active{touch-action:none}
 
       function openDayDetailModal(dateIso) {
         const dayItems = records.filter(r => r.date === dateIso);
-        const rev = dayItems.filter(r => r.type === "thu").reduce((s, r) => s + Number(r.amount || 0), 0);
+        const baseRevenue = dayItems.filter(r => r.type === "thu").reduce((s, r) => s + Number(r.amount || 0), 0);
         const cost = dayItems.filter(r => r.type === "chi").reduce((s, r) => s + Number(r.amount || 0), 0);
-        const profit = rev - cost;
+        const profitAdjustment = dayItems.filter(r => r.type === "profit_adjustment" || r.reconcileProfitAdjustment).reduce((s, r) => s + Number(r.amount || 0), 0);
+        const profit = baseRevenue - cost + profitAdjustment;
+        const rev = profit + cost;
 
         const rowsHtml = dayItems.length === 0
           ? `<div style="color:var(--muted); text-align:center; padding:16px 0;">Không có ghi chép nào trong ngày này.</div>`
           : dayItems.map(r => {
-              const title = r.reconcilePnlOnly ? (r.category || "Điều chỉnh doanh thu đối soát") : (r.type === "thu" ? "Doanh thu bán hàng" : r.category);
+              const title = r.type === "profit_adjustment" || r.reconcilePnlOnly ? (r.category || "Điều chỉnh lợi nhuận đối soát") : (r.type === "thu" ? "Doanh thu bán hàng" : r.category);
               const sub = r.type === "thu"
                 ? `TK: ${formatMoney(r.tk)} | TM: ${formatMoney(r.tm)}${r.note ? " • " + r.note : ""}`
-                : `${r.method === "tk" ? "Nguồn: TK" : "Nguồn: TM"}${formatQty(r.qty, r.unit) !== "-" ? " • SL: " + formatQty(r.qty, r.unit) : ""}${r.note ? " • " + r.note : ""}`;
+                : (r.type === "profit_adjustment" || r.reconcilePnlOnly)
+                  ? `Điều chỉnh trực tiếp lợi nhuận ngày${r.note ? " • " + r.note : ""}`
+                  : `${r.method === "tk" ? "Nguồn: TK" : "Nguồn: TM"}${formatQty(r.qty, r.unit) !== "-" ? " • SL: " + formatQty(r.qty, r.unit) : ""}${r.note ? " • " + r.note : ""}`;
               return `
                 <div class="tx-row">
                   <div class="tx-info">
@@ -7588,10 +7609,9 @@ body.pos-order-fullscreen-active{touch-action:none}
                     <div class="tx-sub">${sub}</div>
                   </div>
                   <div class="tx-right">
-                    <div class="tx-amt ${r.type === "thu" && Number(r.amount) >= 0 ? "amt-thu" : "amt-chi"}">${r.type === "thu" ? (Number(r.amount) < 0 ? "−" : "+") : "−"}${formatMoney(Math.abs(Number(r.amount) || 0))}</div>
+                    <div class="tx-amt ${(r.type === "thu" || r.type === "profit_adjustment") && Number(r.amount) >= 0 ? "amt-thu" : "amt-chi"}">${(r.type === "thu" || r.type === "profit_adjustment") ? (Number(r.amount) < 0 ? "−" : "+") : "−"}${formatMoney(Math.abs(Number(r.amount) || 0))}</div>
                     <div class="tx-btns">
-                      <button type="button" class="mini-btn" data-day-edit="${r.id}">Sửa</button>
-                      <button type="button" class="mini-btn del" data-day-del="${r.id}">Xóa</button>
+                      ${(r.type === "profit_adjustment" || r.reconcilePnlOnly) ? '<span class="tx-sub">Quản lý tại tab Đối soát</span>' : `<button type="button" class="mini-btn" data-day-edit="${r.id}">Sửa</button><button type="button" class="mini-btn del" data-day-del="${r.id}">Xóa</button>`}
                     </div>
                   </div>
                 </div>
@@ -7650,7 +7670,7 @@ body.pos-order-fullscreen-active{touch-action:none}
         const { cumGrossProfitMap, cumSplitMap, runningProfit, runningTk, runningTm } = computeCumulativeFundsTimeline();
         const allUniqueDates = Object.keys(cumGrossProfitMap).sort((a, b) => a.localeCompare(b));
 
-        let rev = 0, cost = 0;
+        let rev = 0, cost = 0, profitAdjustmentTotal = 0;
         const dayMap = {};
         const catMap = {};
 
@@ -7661,6 +7681,10 @@ body.pos-order-fullscreen-active{touch-action:none}
             const amt = Number(r.amount) || 0;
             rev += amt;
             dayMap[r.date].rev += amt;
+          } else if (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) {
+            const adj = Number(r.amount) || 0;
+            profitAdjustmentTotal += adj;
+            dayMap[r.date].profitAdjustment = (dayMap[r.date].profitAdjustment || 0) + adj;
           } else {
             const amt = Number(r.amount) || 0;
             cost += amt;
@@ -7682,6 +7706,10 @@ body.pos-order-fullscreen-active{touch-action:none}
             }
           }
         });
+        // Lợi nhuận = doanh thu gốc - chi phí + điều chỉnh đối soát.
+        // Doanh thu báo cáo được suy ra lại = lợi nhuận sau điều chỉnh + chi phí.
+        rev += profitAdjustmentTotal;
+        Object.values(dayMap).forEach(d => { d.rev += Number(d.profitAdjustment) || 0; });
 
         const isSingleDayView = currentPeriod === "today" || (currentPeriod && currentPeriod.startsWith("day:"));
         const profitGridEl = document.getElementById("rep-profit-grid");
@@ -7948,6 +7976,9 @@ body.pos-order-fullscreen-active{touch-action:none}
           if (r.type === "thu") {
             return `${r.date},THU,Doanh thu,,,${r.tk || 0},${r.tm || 0},${r.amount},"${safeNote}"`;
           }
+          if (r.type === "profit_adjustment" || r.reconcilePnlOnly) {
+            return `${r.date},DIEU_CHINH_LOI_NHUAN,"${escapeHtmlStr(r.category || "Điều chỉnh lợi nhuận đối soát")}",,,,${r.amount},"${safeNote}"`;
+          }
           return `${r.date},CHI,"${escapeHtmlStr(r.category)}",${r.qty || ""},${r.unit || ""},${r.method === "tk" ? "TK" : "TM"},,${r.amount},"${safeNote}"`;
         }).join("\n");
 
@@ -8127,6 +8158,37 @@ body.pos-order-fullscreen-active{touch-action:none}
         el.querySelectorAll("[data-fund-delete]").forEach(btn => btn.addEventListener("click", () => deleteFundLedgerEntry(btn.dataset.fundKind, btn.dataset.fundDelete)));
       }
 
+      function syncReconcileProfitRecordsForDate(dateIso, note = "Cập nhật lịch sử đối soát") {
+        if (!dateIso) return;
+        for (const account of ["tm", "tk"]) {
+          const delta = fundAdjustments.filter(a => a.date === dateIso && a.account === account)
+            .reduce((sum, a) => sum + (Number(a.delta) || 0), 0);
+          const rows = records.filter(r => r.date === dateIso && r.reconcilePnlOnly && r.reconcileAccount === account);
+          if (delta === 0) {
+            records = records.filter(r => !(r.date === dateIso && r.reconcilePnlOnly && r.reconcileAccount === account));
+            continue;
+          }
+          const row = rows[0];
+          if (row) {
+            row.type = "profit_adjustment";
+            row.reconcileProfitAdjustment = true;
+            row.amount = delta;
+            row.category = delta > 0 ? "Điều chỉnh tăng lợi nhuận đối soát" : "Điều chỉnh giảm lợi nhuận đối soát";
+            row.note = `${note} (${account === "tm" ? "Tiền mặt" : "Ngân hàng"})`;
+            rows.slice(1).forEach(duplicate => { records = records.filter(r => r.id !== duplicate.id); });
+          } else {
+            records.push({
+              id:"rec_pnl_sync_" + Date.now() + "_" + account + "_" + Math.random().toString(36).slice(2,7),
+              date:dateIso, amount:delta, type:"profit_adjustment", reconcilePnlOnly:true,
+              reconcileProfitAdjustment:true, reconcileAccount:account, tm:0, tk:0,
+              method:account, category:delta > 0 ? "Điều chỉnh tăng lợi nhuận đối soát" : "Điều chỉnh giảm lợi nhuận đối soát",
+              note:`${note} (${account === "tm" ? "Tiền mặt" : "Ngân hàng"})`, createdAt:new Date().toISOString()
+            });
+          }
+        }
+        saveRecords(true);
+      }
+
       function openFundLedgerEditModal(kind, id) {
         const list = kind === "transfer" ? fundTransfers : fundAdjustments;
         const item = list.find(x => String(x.id) === String(id));
@@ -8149,6 +8211,7 @@ body.pos-order-fullscreen-active{touch-action:none}
             showToast(isTransfer ? "Ngày hoặc số tiền chuyển không hợp lệ." : "Ngày hoặc mức điều chỉnh không hợp lệ."); return;
           }
           const oldSummary = JSON.stringify(item);
+          const oldDate = item.date;
           item.updatedAt = new Date().toISOString();
           if (isTransfer) {
             const direction = document.getElementById("m-fund-direction").value;
@@ -8156,7 +8219,10 @@ body.pos-order-fullscreen-active{touch-action:none}
             saveFundTransfers();
           } else {
             item.date = date; item.account = document.getElementById("m-fund-account").value; item.delta = amount; item.note = note;
+            if (item.actual !== undefined && item.actual !== null && item.actual !== "") item.actual = (Number(item.bookBefore) || 0) + amount;
             saveFundAdjustments();
+            syncReconcileProfitRecordsForDate(oldDate, "Cập nhật đối soát");
+            if (date !== oldDate) syncReconcileProfitRecordsForDate(date, "Cập nhật đối soát");
           }
           logDataUpdate("Sửa giao dịch sổ quỹ", `${kind === "transfer" ? "Chuyển nội bộ" : "Điều chỉnh quỹ"} ${id}; dữ liệu cũ: ${oldSummary}; dữ liệu mới: ${JSON.stringify(item)}`, 1, 1);
           closeModal(); renderFundLedgerHistory(); renderReconcileBook(); renderReport();
@@ -8174,7 +8240,8 @@ body.pos-order-fullscreen-active{touch-action:none}
 
 Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch thu/chi.`)) return;
         list.splice(index, 1);
-        if (isTransfer) saveFundTransfers(); else saveFundAdjustments();
+        if (isTransfer) saveFundTransfers();
+        else { saveFundAdjustments(); syncReconcileProfitRecordsForDate(item.date, "Cập nhật sau khi xóa đối soát"); }
         logDataUpdate("Xóa giao dịch sổ quỹ", `${isTransfer ? "Chuyển nội bộ" : "Điều chỉnh quỹ"} ${id}; dữ liệu: ${JSON.stringify(item)}`, 1, 0);
         renderFundLedgerHistory(); renderReconcileBook(); renderReport();
         showToast("Đã xóa giao dịch sổ quỹ và tính lại số dư.");
@@ -8304,7 +8371,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
             </table>
           </div>
           <div class="insight-item warn" style="margin-top:10px; margin-bottom:0;">
-            Số dư TK/TM sẽ được cập nhật bằng số thực tế. Chênh lệch dương được cộng vào doanh thu; chênh lệch âm được trừ trực tiếp khỏi doanh thu. Chi phí không thay đổi. Lợi nhuận ngày = doanh thu sau điều chỉnh − chi phí.
+            Số dư TK/TM được cập nhật bằng số thực tế. Chênh lệch đối soát được cộng trực tiếp vào lợi nhuận ngày, không ghi nhận là doanh thu hoặc chi phí. Doanh thu báo cáo = lợi nhuận ngày sau điều chỉnh + chi phí.
           </div>
         `;
       });
@@ -8326,8 +8393,9 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
           };
           records.push({
             ...common,
-            type:"thu",
-            category:isPositive ? "Điều chỉnh tăng doanh thu đối soát" : "Điều chỉnh giảm doanh thu đối soát"
+            type:"profit_adjustment",
+            reconcileProfitAdjustment:true,
+            category:isPositive ? "Điều chỉnh tăng lợi nhuận đối soát" : "Điều chỉnh giảm lợi nhuận đối soát"
           });
         };
         addOne("tm", diffTm); addOne("tk", diffTk);
@@ -8404,7 +8472,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         const latest = getReconcileBookValues(dateIso);
         const diffTm = actualTm - latest.bookTm, diffTk = actualTk - latest.bookTk;
         if (diffTm === 0 && diffTk === 0) { showToast("Sổ quỹ đã khớp, không cần điều chỉnh."); return; }
-        if (!confirm(`Xác nhận điều chỉnh sổ quỹ ngày ${formatVNDate(dateIso)}?\nTiền mặt: ${diffTm >= 0 ? "+" : "−"}${formatMoney(Math.abs(diffTm))}\nNgân hàng: ${diffTk >= 0 ? "+" : "−"}${formatMoney(Math.abs(diffTk))}\n\nChênh lệch dương sẽ cộng vào doanh thu; chênh lệch âm sẽ trừ khỏi doanh thu. Cả hai đều tác động trực tiếp đến lợi nhuận ngày; chi phí không thay đổi.`)) return;
+        if (!confirm(`Xác nhận điều chỉnh sổ quỹ ngày ${formatVNDate(dateIso)}?\nTiền mặt: ${diffTm >= 0 ? "+" : "−"}${formatMoney(Math.abs(diffTm))}\nNgân hàng: ${diffTk >= 0 ? "+" : "−"}${formatMoney(Math.abs(diffTk))}\n\nChênh lệch dương/âm được cộng trực tiếp vào lợi nhuận ngày; không ghi nhận là doanh thu hay chi phí. Doanh thu báo cáo được tính lại = lợi nhuận ngày sau điều chỉnh + chi phí.`)) return;
         const stamp = new Date().toISOString();
         fundAdjustments.push({ id:"fund_adj_" + Date.now() + "_tm", date:dateIso, account:"tm", delta:diffTm, note:userNote || "Đối soát số dư thực tế", bookBefore:latest.bookTm, actual:actualTm, createdAt:stamp });
         fundAdjustments.push({ id:"fund_adj_" + Date.now() + "_tk", date:dateIso, account:"tk", delta:diffTk, note:userNote || "Đối soát số dư thực tế", bookBefore:latest.bookTk, actual:actualTk, createdAt:stamp });
@@ -8413,7 +8481,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         document.getElementById("rec-actual-tm").value = actualTm;
         document.getElementById("rec-actual-tk").value = actualTk;
         document.getElementById("btn-rec-check").click();
-        showToast("Đã điều chỉnh sổ quỹ và cập nhật chênh lệch trực tiếp vào doanh thu, lợi nhuận.");
+        showToast("Đã điều chỉnh sổ quỹ và cập nhật chênh lệch trực tiếp vào lợi nhuận ngày.");
       });
 
 
@@ -8421,7 +8489,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
       // PHÂN TÍCH KINH DOANH
       // ======================================================================
       function renderAnalysis() {
-        let rev = 0, cost = 0, tk = 0, tm = 0;
+        let rev = 0, cost = 0, profitAdjustmentTotal = 0, tk = 0, tm = 0;
         const dayMap = {};
         const groupMap = {};
 
@@ -8433,6 +8501,9 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
             tk += Number(r.tk) || 0;
             tm += Number(r.tm) || 0;
             dayMap[r.date].rev += amt;
+          } else if (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) {
+            profitAdjustmentTotal += amt;
+            dayMap[r.date].profitAdjustment = (dayMap[r.date].profitAdjustment || 0) + amt;
           } else {
             cost += amt;
             dayMap[r.date].cost += amt;
@@ -8440,6 +8511,8 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
             groupMap[grp] = (groupMap[grp] || 0) + amt;
           }
         });
+        rev += profitAdjustmentTotal;
+        Object.values(dayMap).forEach(d => { d.rev += Number(d.profitAdjustment) || 0; });
 
         const days = Object.values(dayMap);
         const revDays = days.filter(d => d.rev > 0);
@@ -14139,7 +14212,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
           "- Dữ liệu tab Báo Cáo có thể truy xuất và chỉnh sửa thông qua các giao dịch nguồn. Khi người dùng yêu cầu sửa/xóa một khoản thu hoặc chi trong báo cáo, phải truy vấn dataset=report hoặc records để xác định đúng ID; sau đó dùng record_update/record_delete. Ứng dụng sẽ luôn hiển thị thẻ xác nhận, không tự ghi thay đổi. Không sửa số tổng hợp trực tiếp vì số tổng được tính lại từ giao dịch nguồn.",
           "- ĐỐI SOÁT QUỸ: Khi người dùng hỏi số dư quỹ/số tiền trên sổ, dùng fund_status. Khi người dùng cung cấp số tiền mặt thực đếm và số dư ngân hàng thực tế, dùng fund_check. Nếu thiếu một trong hai số thực tế, hãy hỏi lại; không tự giả định bằng 0.",
           "- ĐỐI SOÁT VÀ ĐIỀU CHỈNH: Khi fund_check phát hiện lệch, ứng dụng tự hiển thị thẻ xác nhận điều chỉnh tùy chọn; không ghi sổ cho đến khi người dùng bấm nút. fund_adjust chỉ dùng khi người dùng nói rõ muốn tạo đề nghị điều chỉnh. Không tự suy diễn đồng ý điều chỉnh chỉ từ việc người dùng cung cấp số thực tế.",
-          "- ĐỐI SOÁT: fundAdjustments lưu snapshot số dư thực tế cuối ngày. Chênh lệch dương tạo khoản doanh thu điều chỉnh dương; chênh lệch âm tạo khoản điều chỉnh doanh thu âm (trừ khỏi doanh thu), tuyệt đối không chuyển sang chi phí. Không tính dòng P&L-only vào luồng tiền lần thứ hai.",
+          "- ĐỐI SOÁT: fundAdjustments lưu snapshot số dư thực tế cuối ngày. Chênh lệch dương/âm được ghi thành bút toán điều chỉnh lợi nhuận riêng, không phải doanh thu bán hàng và không phải chi phí. Công thức: lợi nhuận ngày = doanh thu bán hàng gốc - chi phí + điều chỉnh đối soát; doanh thu báo cáo được tính lại = lợi nhuận sau điều chỉnh + chi phí. Không tính dòng P&L-only vào luồng tiền lần thứ hai.",
           "- Sổ quỹ có số dư đầu ngày (fundSettings.startDate, openingTm, openingTk), giao dịch thu/chi, chuyển nội bộ (fundTransfers) và snapshot đối soát. Tính cả giao dịch từ chính ngày bắt đầu theo dõi; trong ngày đối soát tính giao dịch trước rồi ghi đè bằng số thực tế cuối ngày. Lợi nhuận gộp = TK + TM. Chi phí method='tk' trừ ngân hàng; chi phí còn lại trừ tiền mặt trước, nếu thiếu mới trừ phần còn thiếu vào ngân hàng.",
           "- Khi người dùng hỏi chi tiết giao dịch, công nợ đã thanh toán, lịch sử kho, nhà cung cấp, nguyên liệu, nội dung Sổ Tay hoặc dữ liệu cũ: hãy dùng action data_query với dataset và từ khóa phù hợp; không được đoán nếu dữ liệu chưa có trong prompt.",
           "- Với mọi thao tác sửa/xóa dữ liệu cũ, chỉ tạo action *_update hoặc *_delete kèm ID chính xác và fields cần thay đổi; ứng dụng sẽ hiển thị nút xác nhận trước khi ghi thật.",
@@ -14617,8 +14690,10 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         else if (/hôm nay|hom nay|today/.test(q)) { startDate = endDate = TODAY; period = "today"; }
         else if (/tháng này|thang nay|this month/.test(q)) { startDate = TODAY.slice(0,7)+"-01"; endDate = TODAY; period = "month_to_date"; }
         const source = records.filter(r => (!startDate || String(r.date || "") >= startDate) && (!endDate || String(r.date || "") <= endDate));
-        const rev = source.filter(r=>r.type==="thu").reduce((n,r)=>n+(Number(r.amount)||0),0);
+        const baseRevenue = source.filter(r=>r.type==="thu").reduce((n,r)=>n+(Number(r.amount)||0),0);
         const cost = source.filter(r=>r.type==="chi").reduce((n,r)=>n+(Number(r.amount)||0),0);
+        const profitAdjustment = source.filter(r=>r.type==="profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly).reduce((n,r)=>n+(Number(r.amount)||0),0);
+        const rev = baseRevenue + profitAdjustment;
         const dates = [...new Set(source.map(r=>r.date).filter(Boolean))].sort();
         const dailyMap = {};
         const categoryMap = {};
@@ -14639,13 +14714,15 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
               if(!escaped) return; const re=new RegExp("(\\d+)\\s+"+escaped,"g"); let m;
               while((m=re.exec(r.note))!==null){const qty=Number(m[1])||0;if(!soldMap[item.name])soldMap[item.name]={name:item.name,quantity:0,revenue:0};soldMap[item.name].quantity+=qty;soldMap[item.name].revenue+=qty*(Number(item.price)||0);}
             });
+          } else if (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) {
+            dailyMap[d].profitAdjustment = (dailyMap[d].profitAdjustment || 0) + (Number(r.amount)||0);
           } else if (r.type === "chi") {
             const amount=Number(r.amount)||0; dailyMap[d].expense+=amount;
             const name=r.category||"Khác"; if(!categoryMap[name])categoryMap[name]={category:name,amount:0,count:0,quantity:0,unit:"",mixedUnit:false};
             const c=categoryMap[name]; c.amount+=amount;c.count++;const qty=Number(r.qty)||0;if(qty>0){const unit=r.unit||"";if(!c.unit&&!c.quantity)c.unit=unit;else if(c.unit!==unit)c.mixedUnit=true;c.quantity+=qty;}
           }
         });
-        Object.values(dailyMap).forEach(d=>d.profit=d.revenue-d.expense);
+        Object.values(dailyMap).forEach(d=>{ d.profit=d.revenue-d.expense+(Number(d.profitAdjustment)||0); d.revenue=d.profit+d.expense; });
         const dayRows=Object.values(dailyMap).sort((a,b)=>b.date.localeCompare(a.date));
         const categories=Object.values(categoryMap).sort((a,b)=>b.amount-a.amount);
         const soldItems=Object.values(soldMap).filter(x=>x.quantity>0).sort((a,b)=>b.quantity-a.quantity);
@@ -14668,15 +14745,18 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
       function buildBusinessIntelligenceSnapshot() {
         const today = TODAY;
         const sumType = (arr, type) => arr.filter(x => x.type === type).reduce((n,x)=>n+(Number(x.amount)||0),0);
+        const sumProfitAdjustment = arr => arr.filter(x => x.type === "profit_adjustment" || x.reconcileProfitAdjustment || x.reconcilePnlOnly).reduce((n,x)=>n+(Number(x.amount)||0),0);
+        const sumRevenue = arr => sumType(arr,"thu") + sumProfitAdjustment(arr);
         const dayKey = d => d.toISOString().slice(0,10);
         const daily = {};
         records.forEach(r => {
           if (!r.date) return;
           if (!daily[r.date]) daily[r.date] = {date:r.date,revenue:0,expense:0,profit:0};
           if (r.type === "thu") daily[r.date].revenue += Number(r.amount)||0;
+          if (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) daily[r.date].profitAdjustment = (daily[r.date].profitAdjustment || 0) + (Number(r.amount)||0);
           if (r.type === "chi") daily[r.date].expense += Number(r.amount)||0;
         });
-        Object.values(daily).forEach(d=>d.profit=d.revenue-d.expense);
+        Object.values(daily).forEach(d=>{ d.profit=d.revenue-d.expense+(Number(d.profitAdjustment)||0); d.revenue=d.profit+d.expense; });
         const dateObj = new Date(today+"T12:00:00");
         const startWeek = new Date(dateObj); startWeek.setDate(dateObj.getDate()-((dateObj.getDay()+6)%7));
         const prevWeekStart = new Date(startWeek); prevWeekStart.setDate(startWeek.getDate()-7);
@@ -14688,7 +14768,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         const mtd = records.filter(r=>r.date>=monthStart&&r.date<=today);
         const daysElapsed = Math.max(1,Number(today.slice(8,10)));
         const monthDays = new Date(Number(today.slice(0,4)),Number(today.slice(5,7)),0).getDate();
-        const mtdRevenue=sumType(mtd,"thu"), mtdExpense=sumType(mtd,"chi");
+        const mtdRevenue=sumRevenue(mtd), mtdExpense=sumType(mtd,"chi");
         const prices = buildMaterialPriceData();
         const priceChanges = prices.summaryList.filter(x=>x.prevPrice!==null&&x.prevPrice>0).map(x=>({category:x.category,latestPrice:x.latestPrice,previousPrice:x.prevPrice,change:x.diff,changePercent:x.pct,unit:x.stdUnit,date:x.latestDate,supplier:x.supplier}));
         const menuProfit = posItemsList.map(menu=>{
@@ -14711,9 +14791,9 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         for(let i=6;i>=0;i--){const d=new Date(dateObj);d.setDate(d.getDate()-i);const k=dayKey(d);trend.push(daily[k]||{date:k,revenue:0,expense:0,profit:0});}
         return {
           generatedAt:today,
-          today:{revenue:sumType(records.filter(r=>r.date===today),"thu"),expense:sumType(records.filter(r=>r.date===today),"chi"),profit:sumType(records.filter(r=>r.date===today),"thu")-sumType(records.filter(r=>r.date===today),"chi")},
-          thisWeek:{start:dayKey(startWeek),end:today,revenue:sumType(weekNow,"thu"),expense:sumType(weekNow,"chi"),profit:sumType(weekNow,"thu")-sumType(weekNow,"chi")},
-          previousWeek:{start:dayKey(prevWeekStart),end:dayKey(prevWeekEnd),revenue:sumType(weekPrev,"thu"),expense:sumType(weekPrev,"chi"),profit:sumType(weekPrev,"thu")-sumType(weekPrev,"chi")},
+          today:{revenue:sumRevenue(records.filter(r=>r.date===today)),expense:sumType(records.filter(r=>r.date===today),"chi"),profit:sumRevenue(records.filter(r=>r.date===today))-sumType(records.filter(r=>r.date===today),"chi")},
+          thisWeek:{start:dayKey(startWeek),end:today,revenue:sumRevenue(weekNow),expense:sumType(weekNow,"chi"),profit:sumRevenue(weekNow)-sumType(weekNow,"chi")},
+          previousWeek:{start:dayKey(prevWeekStart),end:dayKey(prevWeekEnd),revenue:sumRevenue(weekPrev),expense:sumType(weekPrev,"chi"),profit:sumRevenue(weekPrev)-sumType(weekPrev,"chi")},
           monthToDate:{start:monthStart,end:today,daysElapsed,monthDays,revenue:mtdRevenue,expense:mtdExpense,profit:mtdRevenue-mtdExpense,projectedRevenue:Math.round(mtdRevenue/daysElapsed*monthDays),projectedExpense:Math.round(mtdExpense/daysElapsed*monthDays),projectedProfit:Math.round((mtdRevenue-mtdExpense)/daysElapsed*monthDays)},
           dailyTrend:trend, priceChanges, menuProfit,
           caveats:["Lợi nhuận ở đây là doanh thu trừ khoản chi đã ghi nhận; phiếu mua chịu được theo dõi ở công nợ và chưa tự cộng vào chi phí báo cáo cho đến khi khoản chi được ghi nhận.","Lãi góp từng món chỉ là ước tính giá nguyên liệu trực tiếp khi đã có định mức và giá nguyên liệu; chưa bao gồm nhân công, mặt bằng, điện nước, hao hụt và chi phí chung.","Dự báo cuối tháng là ngoại suy bình quân theo số ngày đã qua, không phải cam kết doanh thu."]
@@ -15297,7 +15377,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         const card = document.createElement("div"); card.className = "chat-msg sys"; card.style.cssText = "max-width:95%;background:#FFF7ED;border:1px solid #FDBA74;color:var(--ink);";
         const detail = document.createElement("div"); detail.style.cssText = "white-space:pre-wrap;margin-bottom:8px;font-size:13px;";
         const signed = n => (n > 0 ? "+" : "−") + formatMoney(Math.abs(n));
-        detail.textContent = `⚠️ XÁC NHẬN ĐIỀU CHỈNH SỔ QUỸ — ${formatVNDate(dateIso)}\n\nTIỀN MẶT: Sổ ${formatMoney(initial.bookTm)} → Thực tế ${formatMoney(actualTm)}\nChênh lệch: ${signed(diffTm)}\n\nNGÂN HÀNG: Sổ ${formatMoney(initial.bookTk)} → Thực tế ${formatMoney(actualTk)}\nChênh lệch: ${signed(diffTk)}\n\nSau xác nhận: lệch dương cộng vào doanh thu; lệch âm trừ trực tiếp khỏi doanh thu. Chi phí không đổi; lợi nhuận ngày = doanh thu sau điều chỉnh − chi phí. Sổ quỹ được cập nhật riêng, không tính trùng dòng tiền.\nGhi chú: ${note || "Không có"}`;
+        detail.textContent = `⚠️ XÁC NHẬN ĐIỀU CHỈNH SỔ QUỸ — ${formatVNDate(dateIso)}\n\nTIỀN MẶT: Sổ ${formatMoney(initial.bookTm)} → Thực tế ${formatMoney(actualTm)}\nChênh lệch: ${signed(diffTm)}\n\nNGÂN HÀNG: Sổ ${formatMoney(initial.bookTk)} → Thực tế ${formatMoney(actualTk)}\nChênh lệch: ${signed(diffTk)}\n\nSau xác nhận: chênh lệch dương/âm được cộng trực tiếp vào lợi nhuận ngày, không ghi nhận là doanh thu bán hàng hoặc chi phí. Doanh thu báo cáo được tính lại = lợi nhuận sau điều chỉnh + chi phí. Sổ quỹ được cập nhật riêng, không tính trùng dòng tiền.\nGhi chú: ${note || "Không có"}`;
         const yes = document.createElement("button"); yes.type="button"; yes.className="chat-qbtn acc"; yes.textContent="✓ Xác nhận điều chỉnh";
         const no = document.createElement("button"); no.type="button"; no.className="chat-qbtn"; no.textContent="Không điều chỉnh";
         yes.addEventListener("click", () => {
@@ -16040,9 +16120,11 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         const track = document.getElementById("metro-ticker-track");
         if (!track || !Array.isArray(records)) return;
         const todayRows = records.filter(r => r && r.date === TODAY);
-        const income = todayRows.filter(r => r.type === "thu").reduce((n,r) => n + (Number(r.amount) || 0), 0);
+        const baseIncome = todayRows.filter(r => r.type === "thu").reduce((n,r) => n + (Number(r.amount) || 0), 0);
+        const profitAdjustment = todayRows.filter(r => r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly).reduce((n,r) => n + (Number(r.amount) || 0), 0);
         const expense = todayRows.filter(r => r.type === "chi").reduce((n,r) => n + (Number(r.amount) || 0), 0);
-        const profit = income - expense;
+        const profit = baseIncome - expense + profitAdjustment;
+        const income = profit + expense;
         const incomeCount = todayRows.filter(r => r.type === "thu").length;
         const expenseCount = todayRows.filter(r => r.type === "chi").length;
         const days = [...new Set(records.filter(r => r && r.date).map(r => r.date))].length;
@@ -17092,10 +17174,13 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         }
 
         // 3. Kiểm tra doanh thu & lợi nhuận hôm nay
-        const todayRev = records.filter(r => r.type === "thu" && r.date === TODAY).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+        const todayBaseRev = records.filter(r => r.type === "thu" && r.date === TODAY).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+        const todayProfitAdjustment = records.filter(r => (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) && r.date === TODAY).reduce((s, r) => s + (Number(r.amount) || 0), 0);
         const todayCost = records.filter(r => r.type === "chi" && r.date === TODAY).reduce((s, r) => s + (Number(r.amount) || 0), 0);
+        const todayNet = todayBaseRev - todayCost + todayProfitAdjustment;
+        const todayRev = todayNet + todayCost;
         if (todayRev > 0) {
-          const net = todayRev - todayCost;
+          const net = todayNet;
           const revKey = `rev_${TODAY}_${todayRev}_${todayCost}`;
           if (!seenAlerts.has(revKey)) {
             seenAlerts.add(revKey);
