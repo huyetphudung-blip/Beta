@@ -4498,7 +4498,7 @@ body.pos-order-fullscreen-active{touch-action:none}
         toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
       }
       // QUẢN LÝ PHIÊN BẢN VÀ NHẬT KÝ CẬP NHẬT DỮ LIỆU
-      const APP_VERSION = "1.2";
+      const APP_VERSION = "1.3";
       const versionBadge = document.getElementById("app-version-badge");
       if (versionBadge) versionBadge.textContent = `v${APP_VERSION}`;
       const DATA_UPDATE_HISTORY_KEY = "nha_bap_data_update_history_v1";
@@ -7586,11 +7586,9 @@ body.pos-order-fullscreen-active{touch-action:none}
       });
 
       function openDayDetailModal(dateIso) {
-        const dayItems = records.filter(r => r.date === dateIso);
-        const baseRevenue = dayItems.filter(r => r.type === "thu").reduce((s, r) => s + Number(r.amount || 0), 0);
+        const dayItems = records.filter(r => r.date === dateIso && !(r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly));
         const cost = dayItems.filter(r => r.type === "chi").reduce((s, r) => s + Number(r.amount || 0), 0);
-        const profitAdjustment = dayItems.filter(r => r.type === "profit_adjustment" || r.reconcileProfitAdjustment).reduce((s, r) => s + Number(r.amount || 0), 0);
-        const profit = baseRevenue - cost + profitAdjustment;
+        const profit = getActualFundProfitForDate(dateIso);
         const rev = profit + cost;
 
         const rowsHtml = dayItems.length === 0
@@ -7670,46 +7668,50 @@ body.pos-order-fullscreen-active{touch-action:none}
         const { cumGrossProfitMap, cumSplitMap, runningProfit, runningTk, runningTm } = computeCumulativeFundsTimeline();
         const allUniqueDates = Object.keys(cumGrossProfitMap).sort((a, b) => a.localeCompare(b));
 
-        let rev = 0, cost = 0, profitAdjustmentTotal = 0;
+        let rev = 0, cost = 0, profit = 0;
         const dayMap = {};
         const catMap = {};
 
         data.forEach(r => {
-          if (!dayMap[r.date]) dayMap[r.date] = { date: r.date, rev: 0, cost: 0 };
-
-          if (r.type === "thu") {
-            const amt = Number(r.amount) || 0;
-            rev += amt;
-            dayMap[r.date].rev += amt;
-          } else if (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) {
-            const adj = Number(r.amount) || 0;
-            profitAdjustmentTotal += adj;
-            dayMap[r.date].profitAdjustment = (dayMap[r.date].profitAdjustment || 0) + adj;
-          } else {
+          if (!r.date || r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) return;
+          if (!dayMap[r.date]) dayMap[r.date] = { date: r.date, rev: 0, cost: 0, profit: 0 };
+          if (r.type === "chi") {
             const amt = Number(r.amount) || 0;
             cost += amt;
             dayMap[r.date].cost += amt;
-
             const cName = r.category || "Khác";
             if (!catMap[cName]) catMap[cName] = { name: cName, amount: 0, qty: 0, unit: "", mixedUnit: false };
             catMap[cName].amount += amt;
-
             const q = Number(r.qty) || 0;
             if (q > 0) {
               const u = r.unit || "";
-              if (!catMap[cName].unit && catMap[cName].qty === 0) {
-                catMap[cName].unit = u;
-              } else if (catMap[cName].unit !== u) {
-                catMap[cName].mixedUnit = true;
-              }
+              if (!catMap[cName].unit && catMap[cName].qty === 0) catMap[cName].unit = u;
+              else if (catMap[cName].unit !== u) catMap[cName].mixedUnit = true;
               catMap[cName].qty += q;
             }
           }
         });
-        // Lợi nhuận = doanh thu gốc - chi phí + điều chỉnh đối soát.
-        // Doanh thu báo cáo được suy ra lại = lợi nhuận sau điều chỉnh + chi phí.
-        rev += profitAdjustmentTotal;
-        Object.values(dayMap).forEach(d => { d.rev += Number(d.profitAdjustment) || 0; });
+        let reportStart = "", reportEnd = "";
+        if (currentPeriod === "today") reportStart = reportEnd = TODAY;
+        else if (currentPeriod === "month") { reportStart = TODAY.slice(0,7) + "-01"; reportEnd = TODAY; }
+        else if (currentPeriod === "week") {
+          const wd = new Date(TODAY + "T12:00:00"); wd.setDate(wd.getDate() - ((wd.getDay()+6)%7));
+          reportStart = wd.toLocaleDateString("sv-SE"); const we = new Date(wd); we.setDate(we.getDate()+6); reportEnd = we.toLocaleDateString("sv-SE");
+        } else if (currentPeriod && currentPeriod.startsWith("day:")) reportStart = reportEnd = currentPeriod.slice(4);
+        const inReportPeriod = d => !reportStart || (d >= reportStart && (!reportEnd || d <= reportEnd));
+        const reportDates = [...new Set([
+          ...data.map(r => r.date).filter(Boolean),
+          ...fundAdjustments.map(a => a.date).filter(Boolean).filter(inReportPeriod),
+          ...fundTransfers.map(t => t.date).filter(Boolean).filter(inReportPeriod)
+        ])].filter(inReportPeriod);
+        const actualProfitMap = getActualFundProfitMap(reportDates);
+        reportDates.forEach(d => {
+          if (!dayMap[d]) dayMap[d] = { date:d, rev:0, cost:0, profit:0 };
+          dayMap[d].profit = Number(actualProfitMap[d]) || 0;
+          dayMap[d].rev = dayMap[d].profit + dayMap[d].cost;
+        });
+        profit = Object.values(dayMap).reduce((sum,d)=>sum+d.profit,0);
+        rev = profit + cost;
 
         const isSingleDayView = currentPeriod === "today" || (currentPeriod && currentPeriod.startsWith("day:"));
         const profitGridEl = document.getElementById("rep-profit-grid");
@@ -7730,8 +7732,8 @@ body.pos-order-fullscreen-active{touch-action:none}
           })();
           displaySplit = { ...targetBalance };
           grossProfit = displaySplit.tk + displaySplit.tm;
-          // Lợi nhuận ngày = doanh thu ngày - chi phí ngày; độc lập với biến động số dư quỹ.
-          const dailyProfit = rev - cost;
+          // Lợi nhuận ngày lấy từ biến động tổng quỹ thực tế so với ngày trước.
+          const dailyProfit = getActualFundProfitForDate(targetDayIso);
           const dailyMargin = rev > 0 ? (dailyProfit / rev) * 100 : 0;
 
           profitGridEl.style.gridTemplateColumns = "0.85fr 1.35fr";
@@ -7848,7 +7850,7 @@ body.pos-order-fullscreen-active{touch-action:none}
             dailyBody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--muted);">Chưa có dữ liệu</td></tr>`;
           } else {
             dailyBody.innerHTML = days.map(d => {
-              const p = d.rev - d.cost;
+              const p = Number(d.profit) || 0;
               return `
                 <tr class="day-row" data-day-iso="${d.date}">
                   <td><strong>${formatShortDate(d.date)}</strong></td>
@@ -8140,6 +8142,35 @@ body.pos-order-fullscreen-active{touch-action:none}
         return { bookTm: balances.tm, bookTk: balances.tk, bookTotal: balances.tm + balances.tk, startDate };
       }
 
+      // Lợi nhuận thực tế trong ngày = tổng quỹ cuối ngày - tổng quỹ cuối ngày trước đó.
+      // Riêng ngày bắt đầu theo dõi, lấy số dư đầu kỳ làm mốc so sánh.
+      function getActualFundProfitForDate(dateIso, sourceRecords = records) {
+        const current = getReconcileBookValues(dateIso, sourceRecords);
+        const startDate = current.startDate || (fundSettings && fundSettings.startDate) || dateIso;
+        if (dateIso < startDate) {
+          const legacyDay = sourceRecords.filter(r => r.date === dateIso && !(r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly));
+          const legacyRevenue = legacyDay.filter(r => r.type === "thu").reduce((n,r)=>n+(Number(r.amount)||0),0);
+          const legacyCost = legacyDay.filter(r => r.type === "chi").reduce((n,r)=>n+(Number(r.amount)||0),0);
+          return legacyRevenue - legacyCost;
+        }
+        let previousTotal = 0;
+        if (dateIso > startDate) {
+          const prev = new Date(dateIso + "T12:00:00");
+          prev.setDate(prev.getDate() - 1);
+          const prevIso = prev.toLocaleDateString("sv-SE");
+          previousTotal = getReconcileBookValues(prevIso, sourceRecords).bookTotal;
+        } else {
+          previousTotal = Math.max(0, Number(fundSettings.openingTm) || 0) + Math.max(0, Number(fundSettings.openingTk) || 0);
+        }
+        return current.bookTotal - previousTotal;
+      }
+
+      function getActualFundProfitMap(dateList, sourceRecords = records) {
+        const out = {};
+        [...new Set((dateList || []).filter(Boolean))].sort().forEach(d => { out[d] = getActualFundProfitForDate(d, sourceRecords); });
+        return out;
+      }
+
       function renderFundLedgerHistory() {
         const el = document.getElementById("fund-ledger-history");
         if (!el) return;
@@ -8371,7 +8402,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
             </table>
           </div>
           <div class="insight-item warn" style="margin-top:10px; margin-bottom:0;">
-            Số dư TK/TM được cập nhật bằng số thực tế. Chênh lệch đối soát được cộng trực tiếp vào lợi nhuận ngày, không ghi nhận là doanh thu hoặc chi phí. Doanh thu báo cáo = lợi nhuận ngày sau điều chỉnh + chi phí.
+            Số dư TK/TM được cập nhật bằng số thực tế. Lợi nhuận ngày = tổng quỹ thực tế cuối ngày − tổng quỹ cuối ngày trước đó. Doanh thu báo cáo = lợi nhuận thực tế + chi phí.
           </div>
         `;
       });
@@ -8379,28 +8410,9 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
       // Chênh lệch đối soát tác động trực tiếp vào DOANH THU:
       // dương = khoản doanh thu cộng thêm; âm = khoản điều chỉnh âm làm giảm doanh thu.
       // Các bản ghi chỉ phục vụ báo cáo P&L; sổ quỹ được cập nhật riêng bằng fundAdjustments.
-      function addReconcileProfitRecords(dateIso, diffTm, diffTk, note, prefix = "rec_pnl_") {
-        const stamp = new Date().toISOString();
-        const addOne = (account, delta) => {
-          if (!delta) return;
-          const id = prefix + Date.now() + "_" + account + "_" + Math.random().toString(36).slice(2,7);
-          const isPositive = delta > 0;
-          const common = {
-            id, date:dateIso, amount:delta,
-            note:`${note || "Điều chỉnh sau đối soát"} (${account === "tm" ? "Tiền mặt" : "Ngân hàng"})`,
-            reconcilePnlOnly:true, reconcileAccount:account, createdAt:stamp,
-            tm:0, tk:0, method:account
-          };
-          records.push({
-            ...common,
-            type:"profit_adjustment",
-            reconcileProfitAdjustment:true,
-            category:isPositive ? "Điều chỉnh tăng lợi nhuận đối soát" : "Điều chỉnh giảm lợi nhuận đối soát"
-          });
-        };
-        addOne("tm", diffTm); addOne("tk", diffTk);
-        saveRecords(true);
-      }
+      // Đối soát chỉ lưu snapshot số dư thực tế trong fundAdjustments.
+      // Lợi nhuận ngày được suy ra từ chênh lệch tổng quỹ giữa hai ngày; không tạo dòng thu/chi P&L riêng.
+      function addReconcileProfitRecords() { return; }
 
       // Khôi phục snapshot của tài khoản không lệch ở các lần đối soát cũ.
       // Bản cũ không lưu tài khoản có chênh lệch bằng 0; khi tính cả giao dịch ngày bắt đầu,
@@ -8472,11 +8484,10 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         const latest = getReconcileBookValues(dateIso);
         const diffTm = actualTm - latest.bookTm, diffTk = actualTk - latest.bookTk;
         if (diffTm === 0 && diffTk === 0) { showToast("Sổ quỹ đã khớp, không cần điều chỉnh."); return; }
-        if (!confirm(`Xác nhận điều chỉnh sổ quỹ ngày ${formatVNDate(dateIso)}?\nTiền mặt: ${diffTm >= 0 ? "+" : "−"}${formatMoney(Math.abs(diffTm))}\nNgân hàng: ${diffTk >= 0 ? "+" : "−"}${formatMoney(Math.abs(diffTk))}\n\nChênh lệch dương/âm được cộng trực tiếp vào lợi nhuận ngày; không ghi nhận là doanh thu hay chi phí. Doanh thu báo cáo được tính lại = lợi nhuận ngày sau điều chỉnh + chi phí.`)) return;
+        if (!confirm(`Xác nhận điều chỉnh sổ quỹ ngày ${formatVNDate(dateIso)}?\nTiền mặt: ${diffTm >= 0 ? "+" : "−"}${formatMoney(Math.abs(diffTm))}\nNgân hàng: ${diffTk >= 0 ? "+" : "−"}${formatMoney(Math.abs(diffTk))}\n\nLợi nhuận thực tế ngày = tổng quỹ cuối ngày − tổng quỹ cuối ngày trước đó. Doanh thu báo cáo = lợi nhuận thực tế + chi phí.`)) return;
         const stamp = new Date().toISOString();
         fundAdjustments.push({ id:"fund_adj_" + Date.now() + "_tm", date:dateIso, account:"tm", delta:diffTm, note:userNote || "Đối soát số dư thực tế", bookBefore:latest.bookTm, actual:actualTm, createdAt:stamp });
         fundAdjustments.push({ id:"fund_adj_" + Date.now() + "_tk", date:dateIso, account:"tk", delta:diffTk, note:userNote || "Đối soát số dư thực tế", bookBefore:latest.bookTk, actual:actualTk, createdAt:stamp });
-        addReconcileProfitRecords(dateIso, diffTm, diffTk, userNote || "Điều chỉnh sau đối soát");
         saveFundAdjustments(); renderFundLedgerHistory(); renderReconcileBook(); renderReport();
         document.getElementById("rec-actual-tm").value = actualTm;
         document.getElementById("rec-actual-tk").value = actualTk;
@@ -8489,30 +8500,33 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
       // PHÂN TÍCH KINH DOANH
       // ======================================================================
       function renderAnalysis() {
-        let rev = 0, cost = 0, profitAdjustmentTotal = 0, tk = 0, tm = 0;
+        let rev = 0, cost = 0, profitTotal = 0, tk = 0, tm = 0;
         const dayMap = {};
         const groupMap = {};
 
         records.forEach(r => {
-          if (!dayMap[r.date]) dayMap[r.date] = { date: r.date, rev: 0, cost: 0 };
+          if (!r.date || r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) return;
+          if (!dayMap[r.date]) dayMap[r.date] = { date: r.date, rev: 0, cost: 0, profit: 0 };
           const amt = Number(r.amount) || 0;
           if (r.type === "thu") {
-            rev += amt;
             tk += Number(r.tk) || 0;
             tm += Number(r.tm) || 0;
-            dayMap[r.date].rev += amt;
-          } else if (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) {
-            profitAdjustmentTotal += amt;
-            dayMap[r.date].profitAdjustment = (dayMap[r.date].profitAdjustment || 0) + amt;
-          } else {
+          } else if (r.type === "chi") {
             cost += amt;
             dayMap[r.date].cost += amt;
             const grp = r.category || "Khác";
             groupMap[grp] = (groupMap[grp] || 0) + amt;
           }
         });
-        rev += profitAdjustmentTotal;
-        Object.values(dayMap).forEach(d => { d.rev += Number(d.profitAdjustment) || 0; });
+        const analysisDates = [...new Set([...records.map(r=>r.date).filter(Boolean), ...fundAdjustments.map(a=>a.date).filter(Boolean), ...fundTransfers.map(t=>t.date).filter(Boolean)])].sort();
+        const analysisProfitMap = getActualFundProfitMap(analysisDates);
+        analysisDates.forEach(d => {
+          if (!dayMap[d]) dayMap[d] = {date:d,rev:0,cost:0,profit:0};
+          dayMap[d].profit = Number(analysisProfitMap[d]) || 0;
+          dayMap[d].rev = dayMap[d].profit + dayMap[d].cost;
+        });
+        profitTotal = Object.values(dayMap).reduce((sum,d)=>sum+d.profit,0);
+        rev = profitTotal + cost;
 
         const days = Object.values(dayMap);
         const revDays = days.filter(d => d.rev > 0);
@@ -8521,18 +8535,18 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
 
         const avgRev = rev / sellingDaysCount;
         const avgCost = cost / activeDaysCount;
-        const avgProfit = avgRev - avgCost;
+        const avgProfit = profitTotal / sellingDaysCount;
 
         document.getElementById("ana-avg-rev").textContent = formatMoney(avgRev);
         document.getElementById("ana-days-count").textContent = `Tính trên ${revDays.length} ngày bán hàng`;
         document.getElementById("ana-avg-cost").textContent = formatMoney(avgCost);
         document.getElementById("ana-avg-profit").textContent = `Lãi TB: ${formatMoney(avgProfit)}/ngày`;
 
-        const grossMargin = rev > 0 ? ((rev - cost) / rev) * 100 : 0;
+        const grossMargin = rev > 0 ? (profitTotal / rev) * 100 : 0;
         const shrinkage = rev * 0.03;
-        const netAfterShrink = (rev - cost) - shrinkage;
+        const netAfterShrink = profitTotal - shrinkage;
         const projRev30 = avgRev * 30;
-        const projProfit30 = (avgRev - avgCost - avgRev * 0.03) * 30;
+        const projProfit30 = (avgProfit - avgRev * 0.03) * 30;
 
         document.getElementById("ana-gross-margin").textContent = `${grossMargin.toFixed(1)}%`;
         document.getElementById("ana-shrinkage").textContent = `−${formatMoney(shrinkage)}`;
@@ -14212,7 +14226,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
           "- Dữ liệu tab Báo Cáo có thể truy xuất và chỉnh sửa thông qua các giao dịch nguồn. Khi người dùng yêu cầu sửa/xóa một khoản thu hoặc chi trong báo cáo, phải truy vấn dataset=report hoặc records để xác định đúng ID; sau đó dùng record_update/record_delete. Ứng dụng sẽ luôn hiển thị thẻ xác nhận, không tự ghi thay đổi. Không sửa số tổng hợp trực tiếp vì số tổng được tính lại từ giao dịch nguồn.",
           "- ĐỐI SOÁT QUỸ: Khi người dùng hỏi số dư quỹ/số tiền trên sổ, dùng fund_status. Khi người dùng cung cấp số tiền mặt thực đếm và số dư ngân hàng thực tế, dùng fund_check. Nếu thiếu một trong hai số thực tế, hãy hỏi lại; không tự giả định bằng 0.",
           "- ĐỐI SOÁT VÀ ĐIỀU CHỈNH: Khi fund_check phát hiện lệch, ứng dụng tự hiển thị thẻ xác nhận điều chỉnh tùy chọn; không ghi sổ cho đến khi người dùng bấm nút. fund_adjust chỉ dùng khi người dùng nói rõ muốn tạo đề nghị điều chỉnh. Không tự suy diễn đồng ý điều chỉnh chỉ từ việc người dùng cung cấp số thực tế.",
-          "- ĐỐI SOÁT: fundAdjustments lưu snapshot số dư thực tế cuối ngày. Chênh lệch dương/âm được ghi thành bút toán điều chỉnh lợi nhuận riêng, không phải doanh thu bán hàng và không phải chi phí. Công thức: lợi nhuận ngày = doanh thu bán hàng gốc - chi phí + điều chỉnh đối soát; doanh thu báo cáo được tính lại = lợi nhuận sau điều chỉnh + chi phí. Không tính dòng P&L-only vào luồng tiền lần thứ hai.",
+          "- ĐỐI SOÁT: fundAdjustments lưu snapshot số dư thực tế cuối ngày. Lợi nhuận thực tế ngày = tổng quỹ TK + TM cuối ngày trừ tổng quỹ cuối ngày trước đó; riêng ngày bắt đầu theo dõi thì lấy số dư đầu kỳ làm mốc. Doanh thu báo cáo = lợi nhuận thực tế ngày + tổng chi phí trong ngày. Không tạo bút toán thu/chi hoặc P&L riêng từ chênh lệch đối soát và không cộng dòng P&L cũ vào lợi nhuận lần thứ hai.",
           "- Sổ quỹ có số dư đầu ngày (fundSettings.startDate, openingTm, openingTk), giao dịch thu/chi, chuyển nội bộ (fundTransfers) và snapshot đối soát. Tính cả giao dịch từ chính ngày bắt đầu theo dõi; trong ngày đối soát tính giao dịch trước rồi ghi đè bằng số thực tế cuối ngày. Lợi nhuận gộp = TK + TM. Chi phí method='tk' trừ ngân hàng; chi phí còn lại trừ tiền mặt trước, nếu thiếu mới trừ phần còn thiếu vào ngân hàng.",
           "- Khi người dùng hỏi chi tiết giao dịch, công nợ đã thanh toán, lịch sử kho, nhà cung cấp, nguyên liệu, nội dung Sổ Tay hoặc dữ liệu cũ: hãy dùng action data_query với dataset và từ khóa phù hợp; không được đoán nếu dữ liệu chưa có trong prompt.",
           "- Với mọi thao tác sửa/xóa dữ liệu cũ, chỉ tạo action *_update hoặc *_delete kèm ID chính xác và fields cần thay đổi; ứng dụng sẽ hiển thị nút xác nhận trước khi ghi thật.",
@@ -14690,11 +14704,15 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         else if (/hôm nay|hom nay|today/.test(q)) { startDate = endDate = TODAY; period = "today"; }
         else if (/tháng này|thang nay|this month/.test(q)) { startDate = TODAY.slice(0,7)+"-01"; endDate = TODAY; period = "month_to_date"; }
         const source = records.filter(r => (!startDate || String(r.date || "") >= startDate) && (!endDate || String(r.date || "") <= endDate));
-        const baseRevenue = source.filter(r=>r.type==="thu").reduce((n,r)=>n+(Number(r.amount)||0),0);
         const cost = source.filter(r=>r.type==="chi").reduce((n,r)=>n+(Number(r.amount)||0),0);
-        const profitAdjustment = source.filter(r=>r.type==="profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly).reduce((n,r)=>n+(Number(r.amount)||0),0);
-        const rev = baseRevenue + profitAdjustment;
-        const dates = [...new Set(source.map(r=>r.date).filter(Boolean))].sort();
+        const dates = [...new Set([
+          ...source.map(r=>r.date).filter(Boolean),
+          ...fundAdjustments.map(a=>a.date).filter(d=>d && (!startDate || d>=startDate) && (!endDate || d<=endDate)),
+          ...fundTransfers.map(t=>t.date).filter(d=>d && (!startDate || d>=startDate) && (!endDate || d<=endDate))
+        ])].sort();
+        const reportProfitMap = getActualFundProfitMap(dates);
+        const totalProfit = dates.reduce((n,d)=>n+(Number(reportProfitMap[d])||0),0);
+        const rev = totalProfit + cost;
         const dailyMap = {};
         const categoryMap = {};
         const soldMap = {};
@@ -14715,14 +14733,15 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
               while((m=re.exec(r.note))!==null){const qty=Number(m[1])||0;if(!soldMap[item.name])soldMap[item.name]={name:item.name,quantity:0,revenue:0};soldMap[item.name].quantity+=qty;soldMap[item.name].revenue+=qty*(Number(item.price)||0);}
             });
           } else if (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) {
-            dailyMap[d].profitAdjustment = (dailyMap[d].profitAdjustment || 0) + (Number(r.amount)||0);
+            // Dòng điều chỉnh P&L cũ được giữ để tương thích dữ liệu, không cộng lại vào lợi nhuận.
           } else if (r.type === "chi") {
             const amount=Number(r.amount)||0; dailyMap[d].expense+=amount;
             const name=r.category||"Khác"; if(!categoryMap[name])categoryMap[name]={category:name,amount:0,count:0,quantity:0,unit:"",mixedUnit:false};
             const c=categoryMap[name]; c.amount+=amount;c.count++;const qty=Number(r.qty)||0;if(qty>0){const unit=r.unit||"";if(!c.unit&&!c.quantity)c.unit=unit;else if(c.unit!==unit)c.mixedUnit=true;c.quantity+=qty;}
           }
         });
-        Object.values(dailyMap).forEach(d=>{ d.profit=d.revenue-d.expense+(Number(d.profitAdjustment)||0); d.revenue=d.profit+d.expense; });
+        const aiProfitMap = getActualFundProfitMap([...new Set([...Object.keys(dailyMap), ...fundAdjustments.map(a=>a.date), ...fundTransfers.map(t=>t.date)])]);
+        Object.values(dailyMap).forEach(d=>{ d.profit=Number(aiProfitMap[d.date])||0; d.revenue=d.profit+d.expense; });
         const dayRows=Object.values(dailyMap).sort((a,b)=>b.date.localeCompare(a.date));
         const categories=Object.values(categoryMap).sort((a,b)=>b.amount-a.amount);
         const soldItems=Object.values(soldMap).filter(x=>x.quantity>0).sort((a,b)=>b.quantity-a.quantity);
@@ -14736,7 +14755,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
           transactions:source.slice().sort((a,b)=>String(b.date||"").localeCompare(String(a.date||""))).slice(0,300),
           transactionTotal:source.length,
           transactionListTruncated:source.length>300,
-          notes:["Lợi nhuận báo cáo = tổng khoản thu - tổng khoản chi trong phạm vi được chọn.","Báo cáo món bán lấy từ soldItems hoặc số lượng nhận diện được trong ghi chú; có thể thiếu nếu giao dịch cũ không lưu chi tiết POS.","Có thể yêu cầu sửa/xóa giao dịch bằng ID; mọi thay đổi phải được xác nhận qua thẻ trước khi lưu.","Chuyển tiền nội bộ và điều chỉnh sổ quỹ riêng không phải doanh thu/chi phí và không được cộng vào báo cáo này."]
+          notes:["Lợi nhuận ngày = tổng quỹ thực tế TK + TM cuối ngày trừ tổng quỹ cuối ngày trước đó; doanh thu báo cáo = lợi nhuận thực tế + chi phí.","Báo cáo món bán lấy từ soldItems hoặc số lượng nhận diện được trong ghi chú; có thể thiếu nếu giao dịch cũ không lưu chi tiết POS.","Có thể yêu cầu sửa/xóa giao dịch bằng ID; mọi thay đổi phải được xác nhận qua thẻ trước khi lưu.","Chuyển tiền nội bộ và điều chỉnh sổ quỹ riêng không phải doanh thu/chi phí và không được cộng vào báo cáo này."]
         };
       }
 
@@ -14745,18 +14764,26 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
       function buildBusinessIntelligenceSnapshot() {
         const today = TODAY;
         const sumType = (arr, type) => arr.filter(x => x.type === type).reduce((n,x)=>n+(Number(x.amount)||0),0);
-        const sumProfitAdjustment = arr => arr.filter(x => x.type === "profit_adjustment" || x.reconcileProfitAdjustment || x.reconcilePnlOnly).reduce((n,x)=>n+(Number(x.amount)||0),0);
-        const sumRevenue = arr => sumType(arr,"thu") + sumProfitAdjustment(arr);
+        const sumRevenue = arr => {
+          const dates = [...new Set(arr.map(x=>x.date).filter(Boolean))];
+          const expenses = sumType(arr,"chi");
+          return expenses + dates.reduce((n,d)=>n+(getActualFundProfitForDate(d)||0),0);
+        };
         const dayKey = d => d.toISOString().slice(0,10);
         const daily = {};
         records.forEach(r => {
           if (!r.date) return;
           if (!daily[r.date]) daily[r.date] = {date:r.date,revenue:0,expense:0,profit:0};
-          if (r.type === "thu") daily[r.date].revenue += Number(r.amount)||0;
-          if (r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly) daily[r.date].profitAdjustment = (daily[r.date].profitAdjustment || 0) + (Number(r.amount)||0);
           if (r.type === "chi") daily[r.date].expense += Number(r.amount)||0;
+          // Thu POS và các dòng điều chỉnh P&L cũ không quyết định lợi nhuận thực tế.
         });
-        Object.values(daily).forEach(d=>{ d.profit=d.revenue-d.expense+(Number(d.profitAdjustment)||0); d.revenue=d.profit+d.expense; });
+        const biDates = [...new Set([...Object.keys(daily), ...fundAdjustments.map(a=>a.date).filter(Boolean), ...fundTransfers.map(t=>t.date).filter(Boolean)])].sort();
+        const biProfitMap = getActualFundProfitMap(biDates);
+        biDates.forEach(d=>{
+          if (!daily[d]) daily[d] = {date:d,revenue:0,expense:0,profit:0};
+          daily[d].profit = Number(biProfitMap[d]) || 0;
+          daily[d].revenue = daily[d].profit + daily[d].expense;
+        });
         const dateObj = new Date(today+"T12:00:00");
         const startWeek = new Date(dateObj); startWeek.setDate(dateObj.getDate()-((dateObj.getDay()+6)%7));
         const prevWeekStart = new Date(startWeek); prevWeekStart.setDate(startWeek.getDate()-7);
@@ -14768,7 +14795,8 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         const mtd = records.filter(r=>r.date>=monthStart&&r.date<=today);
         const daysElapsed = Math.max(1,Number(today.slice(8,10)));
         const monthDays = new Date(Number(today.slice(0,4)),Number(today.slice(5,7)),0).getDate();
-        const mtdRevenue=sumRevenue(mtd), mtdExpense=sumType(mtd,"chi");
+        const mtdDates = [...new Set([...mtd.map(r=>r.date), ...fundAdjustments.map(a=>a.date).filter(d=>d>=monthStart&&d<=today), ...fundTransfers.map(t=>t.date).filter(d=>d>=monthStart&&d<=today)])];
+        const mtdExpense=sumType(mtd,"chi"), mtdRevenue=mtdExpense+mtdDates.reduce((n,d)=>n+(getActualFundProfitForDate(d)||0),0);
         const prices = buildMaterialPriceData();
         const priceChanges = prices.summaryList.filter(x=>x.prevPrice!==null&&x.prevPrice>0).map(x=>({category:x.category,latestPrice:x.latestPrice,previousPrice:x.prevPrice,change:x.diff,changePercent:x.pct,unit:x.stdUnit,date:x.latestDate,supplier:x.supplier}));
         const menuProfit = posItemsList.map(menu=>{
@@ -14796,7 +14824,7 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
           previousWeek:{start:dayKey(prevWeekStart),end:dayKey(prevWeekEnd),revenue:sumRevenue(weekPrev),expense:sumType(weekPrev,"chi"),profit:sumRevenue(weekPrev)-sumType(weekPrev,"chi")},
           monthToDate:{start:monthStart,end:today,daysElapsed,monthDays,revenue:mtdRevenue,expense:mtdExpense,profit:mtdRevenue-mtdExpense,projectedRevenue:Math.round(mtdRevenue/daysElapsed*monthDays),projectedExpense:Math.round(mtdExpense/daysElapsed*monthDays),projectedProfit:Math.round((mtdRevenue-mtdExpense)/daysElapsed*monthDays)},
           dailyTrend:trend, priceChanges, menuProfit,
-          caveats:["Lợi nhuận ở đây là doanh thu trừ khoản chi đã ghi nhận; phiếu mua chịu được theo dõi ở công nợ và chưa tự cộng vào chi phí báo cáo cho đến khi khoản chi được ghi nhận.","Lãi góp từng món chỉ là ước tính giá nguyên liệu trực tiếp khi đã có định mức và giá nguyên liệu; chưa bao gồm nhân công, mặt bằng, điện nước, hao hụt và chi phí chung.","Dự báo cuối tháng là ngoại suy bình quân theo số ngày đã qua, không phải cam kết doanh thu."]
+          caveats:["Lợi nhuận ngày được xác định từ biến động tổng quỹ TK + TM cuối ngày so với ngày trước; phiếu mua chịu được theo dõi ở công nợ và chưa tự cộng vào chi phí báo cáo cho đến khi khoản chi được ghi nhận.","Lãi góp từng món chỉ là ước tính giá nguyên liệu trực tiếp khi đã có định mức và giá nguyên liệu; chưa bao gồm nhân công, mặt bằng, điện nước, hao hụt và chi phí chung.","Dự báo cuối tháng là ngoại suy bình quân theo số ngày đã qua, không phải cam kết doanh thu."]
         };
       }
       function getProactiveBusinessAlerts() {
@@ -15387,10 +15415,9 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
           const stamp = new Date().toISOString();
           fundAdjustments.push({ id:"fund_adj_chat_"+Date.now()+"_tm", date:dateIso, account:"tm", delta:dTm, note, bookBefore:latest.bookTm, actual:actualTm, createdAt:stamp });
           fundAdjustments.push({ id:"fund_adj_chat_"+Date.now()+"_tk", date:dateIso, account:"tk", delta:dTk, note, bookBefore:latest.bookTk, actual:actualTk, createdAt:stamp });
-          addReconcileProfitRecords(dateIso, dTm, dTk, note, "rec_pnl_chat_");
           saveFundAdjustments(); renderFundLedgerHistory(); renderReconcileBook(); renderReport();
           const verified = getReconcileBookValues(dateIso);
-          detail.textContent += `\n\n✅ Đã ghi điều chỉnh riêng. Số dư mới — TM: ${formatMoney(verified.bookTm)}; ngân hàng: ${formatMoney(verified.bookTk)}; tổng: ${formatMoney(verified.bookTotal)}. đã cập nhật chênh lệch vào doanh thu/chi phí và lợi nhuận.`;
+          detail.textContent += `\n\n✅ Đã ghi điều chỉnh riêng. Số dư mới — TM: ${formatMoney(verified.bookTm)}; ngân hàng: ${formatMoney(verified.bookTk)}; tổng: ${formatMoney(verified.bookTotal)}. đã tính lợi nhuận ngày theo chênh lệch tổng quỹ so với ngày trước; doanh thu báo cáo = lợi nhuận thực tế + chi phí.`;
           yes.disabled=true; no.disabled=true; showToast("Đã cập nhật đối soát vào lợi nhuận và sổ quỹ.");
         });
         no.addEventListener("click", () => { yes.disabled=true; no.disabled=true; detail.textContent += "\n\nĐã hủy. Sổ quỹ không thay đổi."; });
@@ -16120,10 +16147,8 @@ Số dư quỹ sẽ được tính lại. Thao tác này không xóa giao dịch
         const track = document.getElementById("metro-ticker-track");
         if (!track || !Array.isArray(records)) return;
         const todayRows = records.filter(r => r && r.date === TODAY);
-        const baseIncome = todayRows.filter(r => r.type === "thu").reduce((n,r) => n + (Number(r.amount) || 0), 0);
-        const profitAdjustment = todayRows.filter(r => r.type === "profit_adjustment" || r.reconcileProfitAdjustment || r.reconcilePnlOnly).reduce((n,r) => n + (Number(r.amount) || 0), 0);
         const expense = todayRows.filter(r => r.type === "chi").reduce((n,r) => n + (Number(r.amount) || 0), 0);
-        const profit = baseIncome - expense + profitAdjustment;
+        const profit = getActualFundProfitForDate(TODAY);
         const income = profit + expense;
         const incomeCount = todayRows.filter(r => r.type === "thu").length;
         const expenseCount = todayRows.filter(r => r.type === "chi").length;
